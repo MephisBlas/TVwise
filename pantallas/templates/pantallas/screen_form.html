@@ -1,37 +1,62 @@
 {% extends "pantallas/base.html" %}
+{% load tv_icons %}
 
 {% block content %}
 
-<section class="card form-box">
-    <h2>{{ title }}</h2>
+<div class="page-header">
+    <div>
+        <div class="actions page-back-actions">
+            <a class="btn small secondary" href="{% url 'pantallas:dashboard' %}">{% icon "arrow-left" %} Volver al panel</a>
+        </div>
+        <h2 class="page-title">{{ title }}</h2>
+        <p class="page-subtitle">Configura los datos de la pantalla.</p>
+    </div>
+</div>
 
-    <form method="post">
+<section class="card form-box">
+    <form method="post" novalidate>
         {% csrf_token %}
 
-        {{ form.non_field_errors }}
+        {% if form.non_field_errors %}
+            <div class="form-errors">
+                <strong>Revisa estos datos:</strong>
+                {{ form.non_field_errors }}
+            </div>
+        {% endif %}
 
-        <label for="{{ form.name.id_for_label }}">Nombre de pantalla</label>
-        {{ form.name }}
-        {{ form.name.errors }}
+        <div class="form-grid">
+            <div class="field">
+                <label for="{{ form.name.id_for_label }}">Nombre de pantalla</label>
+                {{ form.name }}
+                {{ form.name.errors }}
+            </div>
 
-        <label for="{{ form.code.id_for_label }}">Código único</label>
-        {{ form.code }}
-        <p class="helptext">Ejemplo: tv-caja, tv-salon, tv-entrada</p>
-        {{ form.code.errors }}
+            <div class="field">
+                <label for="{{ form.category.id_for_label }}">Ubicación / categoría</label>
+                {{ form.category }}
+                {{ form.category.errors }}
+            </div>
 
-        <label for="{{ form.location.id_for_label }}">Ubicación</label>
-        {{ form.location }}
-        {{ form.location.errors }}
+            <div class="field">
+                <label for="{{ form.location_detail.id_for_label }}">Detalle de ubicación (opcional)</label>
+                {{ form.location_detail }}
+                {% if form.location_detail.help_text %}<span class="helptext">{{ form.location_detail.help_text }}</span>{% endif %}
+                {{ form.location_detail.errors }}
+            </div>
 
-        <label for="{{ form.active.id_for_label }}">
-            {{ form.active }} Activa
-        </label>
-        {{ form.active.errors }}
+            <div class="field">
+                <div class="checkbox-row">
+                    {{ form.active }}
+                    <label for="{{ form.active.id_for_label }}">Activa</label>
+                </div>
+                {{ form.active.errors }}
+            </div>
+        </div>
 
-        <br><br>
-
-        <button class="btn" type="submit">Guardar pantalla</button>
-        <a class="btn secondary" href="{% url 'pantallas:dashboard' %}">Volver</a>
+        <div class="form-actions">
+            <button class="btn" type="submit">Guardar pantalla</button>
+            <a class="btn secondary" href="{% url 'pantallas:dashboard' %}">Cancelar</a>
+        </div>
     </form>
 </section>
 

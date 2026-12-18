@@ -1,7 +1,10 @@
 (function () {
+    var configEl = document.getElementById('screenDetailConfig');
+    var config = {};
+    try { config = configEl ? JSON.parse(configEl.textContent || '{}') : (window.SD_CONFIG || {}); } catch (e) { config = window.SD_CONFIG || {}; }
     var allItems = JSON.parse(document.getElementById('contentData').textContent || '[]');
     var animChoices = JSON.parse(document.getElementById('animationChoicesData').textContent || '[]');
-    var saveUrl = (window.SD_CONFIG && window.SD_CONFIG.saveUrl) || "";
+    var saveUrl = config.saveUrl || "";
     var csrfToken = (document.querySelector('[name=csrfmiddlewaretoken]') || {}).value || '';
     var selectedId = null;
     var dragId = null;
@@ -110,8 +113,8 @@
     function renderInspector() {
         var it = byId(selectedId);
         var drawer = document.getElementById('imageEditorDrawer');
-        if (!it) { drawer.style.display='none'; return; }
-        drawer.style.display='';
+        if (!it) { drawer.classList.add('is-hidden'); drawer.style.display='none'; return; }
+        drawer.classList.remove('is-hidden'); drawer.style.display='';
         document.getElementById('inspectorTitle').textContent = it.title;
         var ip = document.getElementById('inspectorPreview');
         ip.style.background = it.bg_color || '#000000';
@@ -458,16 +461,98 @@
         else { playOffset = target; updateSeekUI(); }
     });
 
+    var galleryEl = document.getElementById('contentGallery');
     var quickBtn = document.getElementById('quickUploadBtn');
     var quickPlus = document.getElementById('quickUploadPlus');
     var quickInput = document.getElementById('quickUploadInput');
     var quickForm = document.getElementById('quickUploadForm');
+    var quickUploadUrl = quickForm ? quickForm.action : '';
+    var quickBtnLabel = quickBtn ? quickBtn.textContent : '';
+
+    function setUploadBusy(busy) {
+        if (quickBtn) {
+            quickBtn.disabled = !!busy;
+            quickBtn.textContent = busy ? 'Subiendo...' : quickBtnLabel;
+        }
+        if (quickPlus) quickPlus.disabled = !!busy;
+    }
+
+    function uploadQuickFiles(files) {
+        if (!files || !files.length || !quickUploadUrl) return;
+        var formData = new FormData();
+        for (var i = 0; i < files.length; i++) {
+            formData.append('files', files[i]);
+        }
+        setUploadBusy(true);
+        setStatus('Subiendo ' + files.length + ' archivo(s)...');
+        fetch(quickUploadUrl, {
+            method: 'POST',
+            headers: {'X-CSRFToken': csrfToken, 'X-Requested-With': 'XMLHttpRequest'},
+            body: formData
+        })
+            .then(function(r){ return r.json().then(function(d){ return {ok:r.ok,data:d}; }); })
+            .then(function(res){
+                var data = res.data || {};
+                var created = data.created || [];
+                var errors = data.errors || [];
+                if (!res.ok || !data.ok || !created.length) {
+                    var parts = errors.map(function(e){ return (e.name ? e.name + ': ' : '') + (e.error || 'Error'); });
+                    throw new Error(parts.join(' ') || data.error || 'No se pudo subir el contenido.');
+                }
+                setUploadBusy(false);
+                if (errors.length) {
+                    var detail = errors.map(function(e){ return (e.name ? e.name + ': ' : '') + (e.error || 'Error'); }).join(' ');
+                    setStatus(created.length + ' archivo(s) subido(s). ' + detail, true);
+                    setTimeout(function(){ window.location.reload(); }, 3500);
+                } else {
+                    setStatus(created.length + ' archivo(s) subido(s). Actualizando...');
+                    setTimeout(function(){ window.location.reload(); }, 600);
+                }
+            })
+            .catch(function(err){
+                setUploadBusy(false);
+                setStatus(err.message || 'Error al subir el contenido.', true);
+            });
+    }
+
     function triggerQuickUpload(){ if (quickInput) quickInput.click(); }
     if (quickBtn) quickBtn.addEventListener('click', triggerQuickUpload);
     if (quickPlus) quickPlus.addEventListener('click', triggerQuickUpload);
-    if (quickInput && quickForm) quickInput.addEventListener('change', function(){ if (quickInput.files && quickInput.files.length) quickForm.submit(); });
+    if (quickInput) quickInput.addEventListener('change', function(){
+        uploadQuickFiles(quickInput.files);
+        quickInput.value = '';
+    });
 
-    var galleryEl = document.getElementById('contentGallery');
+    // Arrastrar archivos del sistema directamente sobre la galería.
+    function dropHasFiles(e) {
+        var types = e.dataTransfer && e.dataTransfer.types;
+        return !!types && Array.prototype.indexOf.call(types, 'Files') !== -1;
+    }
+    if (galleryEl) {
+        galleryEl.addEventListener('dragenter', function(e){
+            if (!dropHasFiles(e)) return;
+            e.preventDefault();
+            galleryEl.classList.add('upload-drag');
+        });
+        galleryEl.addEventListener('dragover', function(e){
+            if (!dropHasFiles(e)) return;
+            e.preventDefault();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+            galleryEl.classList.add('upload-drag');
+        });
+        galleryEl.addEventListener('dragleave', function(e){
+            if (e.relatedTarget && galleryEl.contains(e.relatedTarget)) return;
+            galleryEl.classList.remove('upload-drag');
+        });
+        galleryEl.addEventListener('drop', function(e){
+            if (!dropHasFiles(e)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            galleryEl.classList.remove('upload-drag');
+            uploadQuickFiles(e.dataTransfer.files);
+        });
+    }
+
     var bulkBar = document.getElementById('bulkActionsBar');
     var bulkCount = document.getElementById('bulkCount');
     var bulkSelectAll = document.getElementById('bulkSelectAll');
@@ -484,7 +569,7 @@
     function setSelectMode(on) {
         selectMode = !!on;
         if (galleryEl) galleryEl.classList.toggle('select-mode', selectMode);
-        if (bulkBar) bulkBar.style.display = selectMode ? 'flex' : 'none';
+        if (bulkBar) { bulkBar.classList.toggle('is-hidden', !selectMode); bulkBar.style.display = selectMode ? 'flex' : 'none'; }
         var btn = document.getElementById('toggleSelectModeBtn');
         if (btn) btn.textContent = selectMode ? 'Seleccionando...' : 'Seleccionar';
         if (!selectMode) {
@@ -550,6 +635,70 @@
     // patch: call hydrate after each renderAll by overriding
     var __renderAll = renderAll;
     renderAll = function(){ __renderAll(); hydrateGalleryVideos(); };
+
+    // Copiar enlace TV
+    var copyBtn = document.getElementById('copyTvUrlBtn');
+    var copyFeedback = document.getElementById('copyFeedback');
+    if (copyBtn) {
+        copyBtn.addEventListener('click', function () {
+            var url = window.location.origin + (copyBtn.dataset.tvUrl || '');
+            function showCopied() {
+                if (!copyFeedback) return;
+                copyFeedback.classList.remove('is-hidden');
+                setTimeout(function () { copyFeedback.classList.add('is-hidden'); }, 1800);
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(url).then(showCopied).catch(function () {
+                    if (window.tvPrompt) { window.tvPrompt('Copia este enlace:', url, {title:'Enlace de TV', okText:'Cerrar', cancelText:''}); }
+                    else { window.prompt('Copia este enlace:', url); }
+                });
+            } else {
+                window.prompt('Copia este enlace:', url);
+            }
+        });
+    }
+
+    // Modal de vista previa de media
+    function openMediaPreview(type, title, url) {
+        var modal = document.getElementById('mediaModal');
+        var titleBox = document.getElementById('mediaModalTitle');
+        var content = document.getElementById('mediaModalContent');
+        if (!modal || !content) return;
+        if (titleBox) titleBox.textContent = title || 'Vista previa';
+        content.innerHTML = '';
+        if (type === 'video') {
+            var video = document.createElement('video');
+            video.src = url;
+            video.controls = true;
+            video.autoplay = true;
+            video.muted = true;
+            video.setAttribute('playsinline', '');
+            content.appendChild(video);
+            video.play().catch(function () {});
+        } else {
+            var img = document.createElement('img');
+            img.src = url;
+            img.alt = title || '';
+            content.appendChild(img);
+        }
+        modal.classList.add('active');
+        modal.setAttribute('aria-hidden', 'false');
+    }
+    function closeMediaPreview() {
+        var modal = document.getElementById('mediaModal');
+        var content = document.getElementById('mediaModalContent');
+        if (content) content.innerHTML = '';
+        if (!modal) return;
+        modal.classList.remove('active');
+        modal.setAttribute('aria-hidden', 'true');
+    }
+    window.openMediaPreview = openMediaPreview;
+    window.closeMediaPreview = closeMediaPreview;
+    var mediaCloseBtn = document.getElementById('mediaModalCloseBtn');
+    if (mediaCloseBtn) mediaCloseBtn.addEventListener('click', closeMediaPreview);
+    var mediaModal = document.getElementById('mediaModal');
+    if (mediaModal) mediaModal.addEventListener('click', function (event) { if (event.target.id === 'mediaModal') closeMediaPreview(); });
+    document.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeMediaPreview(); });
 
     renderAll();
 })();

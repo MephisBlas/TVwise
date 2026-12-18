@@ -224,6 +224,9 @@ class MediaItem(models.Model):
     duration_seconds = models.PositiveIntegerField("Duración (segundos)", default=10)
     order = models.PositiveIntegerField("Orden", default=0)
 
+    MAX_IMAGE_SIZE = 10 * 1024 * 1024
+    MAX_VIDEO_SIZE = 250 * 1024 * 1024
+
     animation = models.CharField("Animación", max_length=20, choices=ANIMATION_CHOICES, default=ANIMATION_NONE)
     animation_duration_ms = models.PositiveIntegerField("Duración animación (ms)", default=800)
     display_mode = models.CharField("Visualización", max_length=10, choices=DISPLAY_MODE_CHOICES, default=DISPLAY_CONTAIN)
@@ -418,6 +421,16 @@ class WallPass(models.Model):
             return ""
 
 
+COMPOSITION_TRIGGER_CHOICES = [
+    ("manual", "Manual (reproducir ahora)"),
+    ("start_loop", "Al inicio del bucle original"),
+    ("before_wall_pass", "Antes de los recorridos"),
+    ("after_loop", "Al final del bucle original"),
+    ("after_wall_pass", "Después de los recorridos"),
+    ("pair_simultaneous", "Par simultáneo (solo modo pares)"),
+]
+
+
 class WallComposition(models.Model):
     MODE_SINGLE = "single"
     MODE_PAIRS = "pairs_12_34"
@@ -442,6 +455,13 @@ class WallComposition(models.Model):
         related_name="background_compositions",
     )
     active = models.BooleanField("Activo", default=True)
+    playback_trigger = models.CharField(
+        "Reproducción",
+        max_length=25,
+        choices=COMPOSITION_TRIGGER_CHOICES,
+        default="manual",
+        help_text="Cuándo se muestra la composición dentro del orden de reproducción.",
+    )
     created_at = models.DateTimeField("Creado", auto_now_add=True)
     updated_at = models.DateTimeField("Actualizado", auto_now=True)
 
@@ -528,15 +548,12 @@ class CompositionItem(models.Model):
 
 class CompositionLiveState(models.Model):
     TRIGGER_MANUAL = "manual"
+    TRIGGER_START_LOOP = "start_loop"
+    TRIGGER_BEFORE_WALL_PASS = "before_wall_pass"
     TRIGGER_AFTER_LOOP = "after_loop"
     TRIGGER_AFTER_WALL_PASS = "after_wall_pass"
     TRIGGER_PAIR_SIMULTANEOUS = "pair_simultaneous"
-    TRIGGER_CHOICES = [
-        (TRIGGER_MANUAL, "Manual (duración fija)"),
-        (TRIGGER_AFTER_LOOP, "Después del bucle normal"),
-        (TRIGGER_AFTER_WALL_PASS, "Después del recorrido"),
-        (TRIGGER_PAIR_SIMULTANEOUS, "Par simultáneo (solo modo pares)"),
-    ]
+    TRIGGER_CHOICES = COMPOSITION_TRIGGER_CHOICES
 
     category = models.OneToOneField(ScreenCategory, on_delete=models.CASCADE, related_name="composition_live")
     composition = models.ForeignKey(WallComposition, on_delete=models.SET_NULL, null=True, blank=True)

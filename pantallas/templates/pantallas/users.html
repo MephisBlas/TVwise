@@ -1,10 +1,15 @@
 {% extends "pantallas/base.html" %}
+{% load static %}
 {% load tv_icons %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'pantallas/css/users.css' %}">
+{% endblock %}
 
 {% block content %}
 <div class="page-header">
     <div>
-        <div class="actions" style="margin-bottom:12px;">
+        <div class="actions page-back-actions">
             <a class="btn small secondary" href="{% url 'pantallas:settings' %}">{% icon "arrow-left" %} Volver a configuración</a>
         </div>
         <h2 class="page-title">Usuarios y perfiles</h2>
@@ -13,8 +18,8 @@
 </div>
 
 {% if done %}
-<div class="section-card" style="border-color:#bbf7d0; background:#f0fdf4; margin-bottom:20px;">
-    <strong style="color:#166534; display:inline-flex; align-items:center; gap:8px;">{% icon "circle-check" %} {{ done }}</strong>
+<div class="section-card success-banner">
+    <strong>{% icon "circle-check" %} {{ done }}</strong>
 </div>
 {% endif %}
 
@@ -36,7 +41,7 @@
                     <option value="admin">Administrador (acceso total)</option>
                 </select>
             </label>
-            <div class="field" style="display:flex;align-items:flex-end;"><button class="btn" type="submit">Crear usuario</button></div>
+            <div class="field user-create-submit"><button class="btn" type="submit">Crear usuario</button></div>
         </div>
     </form>
 </section>
@@ -54,21 +59,21 @@
             <div class="user-row-main">
                 <div class="account-avatar">{{ u.username|first|upper }}</div>
                 <div>
-                    <div style="font-weight:700; font-size:15px;">{{ u.username }}{% if u.pk == user.pk %} <span class="muted" style="font-weight:500;">(tú)</span>{% endif %}</div>
-                    <div class="muted" style="font-size:12px;">{% if u.is_staff %}Administrador · acceso total{% else %}Operador · solo pantallas y contenido{% endif %}</div>
+                    <div class="user-name">{{ u.username }}{% if u.pk == user.pk %} <span class="muted user-self-tag">(tú)</span>{% endif %}</div>
+                    <div class="muted text-sm">{% if u.is_staff %}Administrador · acceso total{% else %}Operador · solo pantallas y contenido{% endif %}</div>
                 </div>
             </div>
             <div class="user-row-actions">
                 {% if u.pk != user.pk %}
                 <form method="post" action="{% url 'pantallas:user_role_update' u.pk %}" class="role-form">
                     {% csrf_token %}
-                    <select class="input" name="role" style="min-width:170px;">
+                    <select class="input role-select" name="role">
                         <option value="operator" {% if not u.is_staff %}selected{% endif %}>Operador</option>
                         <option value="admin" {% if u.is_staff %}selected{% endif %}>Administrador</option>
                     </select>
                     <button class="btn small secondary" type="submit">Guardar rol</button>
                 </form>
-                <form method="post" action="{% url 'pantallas:user_delete' u.pk %}" style="margin:0;" onsubmit="return confirm('¿Eliminar este usuario?');">
+                <form method="post" action="{% url 'pantallas:user_delete' u.pk %}" class="inline-form" data-confirm="¿Eliminar este usuario?" data-danger="1" data-ok="Eliminar" data-title="Eliminar usuario">
                     {% csrf_token %}
                     <button class="btn small danger" type="submit">Eliminar</button>
                 </form>
@@ -83,17 +88,5 @@
     </div>
 </section>
 
-<style>
-.user-create-grid { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:12px; }
-.user-create-grid .field { margin:0; }
-.user-create-grid .field span { display:block; font-size:12px; font-weight:700; color:var(--text-soft); margin-bottom:6px; }
-.users-list { display:flex; flex-direction:column; gap:10px; }
-.user-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px; border:1px solid var(--line); border-radius:14px; background:#fbfcfe; }
-.user-row-main { display:flex; align-items:center; gap:12px; min-width:0; }
-.account-avatar { width:40px; height:40px; border-radius:12px; background:linear-gradient(135deg,var(--primary),#f59e0b); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px; flex-shrink:0; }
-.user-row-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
-.role-form { display:flex; gap:8px; align-items:center; margin:0; }
-@media (max-width: 900px) { .user-create-grid { grid-template-columns: 1fr 1fr; } .user-row { flex-direction:column; align-items:stretch; } .user-row-actions { justify-content:stretch; } .role-form { flex:1; } .role-form .input { flex:1; min-width:0 !important; width:100%; } }
-@media (max-width: 560px) { .user-create-grid { grid-template-columns: 1fr; } .role-form { flex-direction:column; align-items:stretch; } .user-row-actions .btn, .user-row-actions form { width:100%; } .user-row-actions .btn { width:100%; } .user-row-main { align-items:flex-start; } }
-</style>
+
 {% endblock %}

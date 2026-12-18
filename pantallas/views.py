@@ -19,6 +19,7 @@ from .forms import ScreenCategoryForm, ScreenForm, MediaItemForm, WallPassForm, 
 from .models import (
     ScreenCategory, Screen, MediaItem, WallPass,
     WallComposition, CompositionItem, CompositionLiveState, CompositionAsset,
+    COMPOSITION_TRIGGER_CHOICES,
 )
 
 User = get_user_model()
@@ -249,6 +250,20 @@ def wall_pass_delete(request, pk):
     return redirect("pantallas:category_wall", pk=category_id)
 
 
+def _normalize_composition_trigger(category, trigger):
+    valid = {c[0] for c in COMPOSITION_TRIGGER_CHOICES}
+    if trigger not in valid:
+        return CompositionLiveState.TRIGGER_MANUAL
+    needs_passes = (
+        CompositionLiveState.TRIGGER_BEFORE_WALL_PASS,
+        CompositionLiveState.TRIGGER_AFTER_WALL_PASS,
+    )
+    if trigger in needs_passes and not category.wall_passes.filter(active=True).exists():
+        # Sin recorridos activos no hay "antes/después": suena al final del bucle.
+        return CompositionLiveState.TRIGGER_AFTER_LOOP
+    return trigger
+
+
 def _get_live_composition_state(category):
     try:
         state = category.composition_live
@@ -394,6 +409,16 @@ def category_composition(request, pk):
             current = compositions[0]
 
     assets = list(CompositionAsset.objects.filter(category=category).order_by("-created_at", "-id")[:200])
+    wall_passes = list(category.wall_passes.filter(active=True).order_by("order", "id"))
+    live_state = None
+    try:
+        live_state = category.composition_live
+    except CompositionLiveState.DoesNotExist:
+        pass
+    playback_trigger = current.playback_trigger if current else CompositionLiveState.TRIGGER_MANUAL
+    if current and live_state and live_state.composition_id == current.pk and live_state.trigger:
+        playback_trigger = live_state.trigger
+    playback_trigger = _normalize_composition_trigger(category, playback_trigger)
     media_payload = []
     for a in assets:
         url = a.url
@@ -451,6 +476,10 @@ def category_composition(request, pk):
         "screens": screens,
         "compositions": compositions,
         "current": current,
+        "wall_passes": wall_passes,
+        "has_wall_passes": bool(wall_passes),
+        "playback_trigger": playback_trigger,
+        "live_state": live_state,
         "current_json": json.dumps(current_payload) if current_payload else "null",
         "media_json": json.dumps(media_payload),
     })
@@ -583,6 +612,8 @@ def category_composition_save(request, pk):
         return v.lower() if re.fullmatch(r"#[0-9a-fA-F]{6}", v) else default
 
     comp.background_color = _hex(payload.get("background_color"), "#000000")
+    trigger = payload.get("playback_trigger") or payload.get("trigger") or comp.playback_trigger or "manual"
+    comp.playback_trigger = _normalize_composition_trigger(category, trigger)
     bg_asset_id = payload.get("background_asset_id")
     bg_asset = None
     if bg_asset_id:
@@ -669,10 +700,8 @@ def category_composition_launch(request, pk):
         seconds = 10
     seconds = max(3, min(600, seconds))
 
-    trigger = payload.get("trigger") or CompositionLiveState.TRIGGER_MANUAL
-    valid_triggers = {c[0] for c in CompositionLiveState.TRIGGER_CHOICES}
-    if trigger not in valid_triggers:
-        trigger = CompositionLiveState.TRIGGER_MANUAL
+    trigger = payload.get("trigger") or getattr(comp, "playback_trigger", None) or CompositionLiveState.TRIGGER_MANUAL
+    trigger = _normalize_composition_trigger(category, trigger)
 
     now = timezone.now()
     state, _ = CompositionLiveState.objects.get_or_create(category=category)
@@ -685,12 +714,20 @@ def category_composition_launch(request, pk):
         from datetime import timedelta
         state.ends_at = now + timedelta(seconds=seconds)
     else:
-        state.started_at = None
+        # Los disparadores programados se repiten en ciclo desde este instante
+        # hasta que se detenga la composición.
+        state.started_at = now
         state.ends_at = None
 
     state.save()
 
-    return JsonResponse({"ok": True, "trigger": trigger, "seconds": seconds, "ends_at_ms": int(state.ends_at.timestamp() * 1000) if state.ends_at else None})
+    return JsonResponse({
+        "ok": True,
+        "trigger": trigger,
+        "started_at_ms": int(state.started_at.timestamp() * 1000),
+        "seconds": seconds,
+        "ends_at_ms": int(state.ends_at.timestamp() * 1000) if state.ends_at else None,
+    })
 
 
 @login_required
@@ -700,6 +737,7 @@ def category_composition_stop(request, pk):
     state, _ = CompositionLiveState.objects.get_or_create(category=category)
     state.composition = None
     state.mode = ""
+    state.trigger = CompositionLiveState.TRIGGER_MANUAL
     state.started_at = None
     state.ends_at = None
     state.save()
@@ -723,6 +761,7 @@ def category_composition_delete(request, pk):
         if state.composition_id == comp.pk:
             state.composition = None
             state.mode = ""
+            state.trigger = CompositionLiveState.TRIGGER_MANUAL
             state.started_at = None
             state.ends_at = None
             state.save()
@@ -796,7 +835,20 @@ def screen_detail(request, pk):
 @login_required
 def screen_editor(request, pk):
     screen = get_object_or_404(Screen, pk=pk)
-    return render(request, "pantallas/screen_editor.html", {"screen": screen})
+    items = list(MediaItem.objects.filter(screens=screen).order_by('order', 'id'))
+    items_payload = [
+        {
+            "name": item.title,
+            "type": item.file_type,
+            "url": item.file_url,
+            "duration": item.duration_seconds or 8,
+        }
+        for item in items
+    ]
+    return render(request, "pantallas/screen_editor.html", {
+        "screen": screen,
+        "items_json": json.dumps(items_payload, ensure_ascii=False),
+    })
 
 
 @login_required
@@ -846,6 +898,26 @@ def screen_delete(request, pk):
 @login_required
 def media_create_for_screen(request, screen_pk):
     screen = get_object_or_404(Screen, pk=screen_pk)
+
+    # Subida directa (sin formulario): el input múltiple envía "files".
+    uploads = request.FILES.getlist("files")
+    if uploads:
+        created, errors = _save_media_uploads(screen, uploads)
+        wants_json = (
+            request.headers.get("x-requested-with") == "XMLHttpRequest"
+            or "application/json" in (request.headers.get("accept") or "")
+        )
+        if wants_json:
+            payload = {
+                "ok": bool(created),
+                "created": created,
+                "errors": errors,
+            }
+            if not created:
+                payload["error"] = "No se pudo subir ningún archivo."
+            return JsonResponse(payload, status=200 if created else 400)
+        return redirect("pantallas:screen_detail", pk=screen.pk)
+
     if request.method == "POST":
         form = MediaItemForm(request.POST, request.FILES)
         if form.is_valid():
@@ -856,6 +928,61 @@ def media_create_for_screen(request, screen_pk):
     else:
         form = MediaItemForm(initial={"duration_seconds": 10})
     return render(request, "pantallas/form.html", {"form": form, "title": f"Subir a {screen.name}", "screen": screen})
+
+
+def _media_title_from_filename(filename):
+    base = os.path.splitext(os.path.basename(filename or ""))[0]
+    base = re.sub(r"[_-]+", " ", base).strip()
+    return (base or "Publicidad")[:150]
+
+
+def _save_media_uploads(screen, uploads):
+    created = []
+    errors = []
+    max_order = (
+        MediaItem.objects.filter(screens=screen)
+        .order_by("-order")
+        .values_list("order", flat=True)
+        .first()
+    )
+    next_order = (max_order or 0) + 1
+
+    for index, upload in enumerate(uploads[:30]):
+        data = {
+            "title": _media_title_from_filename(getattr(upload, "name", "")),
+            "file_type": "",
+            "animation": MediaItem.ANIMATION_NONE,
+            "duration_seconds": "",
+            "order": next_order + index,
+            "active": "on",
+        }
+        form = MediaItemForm(data, {"file": upload})
+        if form.is_valid():
+            item = form.save(commit=False)
+            item.save()
+            item.screens.add(screen)
+            created.append({
+                "id": item.id,
+                "title": item.title,
+                "type": item.file_type,
+                "url": item.file_url,
+                "duration_seconds": item.duration_seconds,
+            })
+        else:
+            messages = []
+            for field_errors in form.errors.values():
+                messages.extend(str(error) for error in field_errors)
+            errors.append({
+                "name": getattr(upload, "name", "") or "archivo",
+                "error": " ".join(messages) or "Archivo no válido.",
+            })
+
+    if len(uploads) > 30:
+        errors.append({
+            "name": "archivos adicionales",
+            "error": "Solo se pueden subir 30 archivos por vez.",
+        })
+    return created, errors
 
 
 @login_required
@@ -953,6 +1080,8 @@ def playlist_json(request, code):
     content_ms = _playlist_cycle_ms(active_playlist_items)
     has_passes = False
     passes = []
+    start_passes = []
+    end_passes = []
     sync_enabled = False
     sync_layout = "sequence"
     canvas_cols = 4
@@ -964,6 +1093,9 @@ def playlist_json(request, code):
     end_total_ms = 0
     cycle_ms = 0
     slot_starts = {}
+    live_state = None
+    composition_payload = None
+    origin_ms = 0
 
     if screen.category_id:
         category = screen.category
@@ -977,23 +1109,95 @@ def playlist_json(request, code):
         except ValueError:
             group_index = 0
 
+        for cat_screen in Screen.objects.filter(category_id=category.id, active=True):
+            cat_items = MediaItem.objects.filter(screens=cat_screen, active=True).order_by("order", "id")
+            cat_cycle = _playlist_cycle_ms(cat_items)
+            if cat_cycle > content_ms:
+                content_ms = cat_cycle
+
         passes_qs = category.wall_passes.filter(active=True).order_by("order", "id")
         if passes_qs.exists():
             has_passes = True
+            scheduled = True
             passes = list(passes_qs)
-            for cat_screen in Screen.objects.filter(category_id=category.id, active=True):
-                cat_items = MediaItem.objects.filter(screens=cat_screen, active=True).order_by("order", "id")
-                cat_cycle = _playlist_cycle_ms(cat_items)
-                if cat_cycle > content_ms:
-                    content_ms = cat_cycle
-
             start_passes = [p for p in passes if p.timing == WallPass.TIMING_START]
             end_passes = [p for p in passes if p.timing == WallPass.TIMING_END]
             start_total_ms = sum(p.duration_ms for p in start_passes)
             end_total_ms = sum(p.duration_ms for p in end_passes)
 
+        base_cycle_ms = start_total_ms + content_ms + end_total_ms
+        live_state = _get_live_composition_state(category)
+
+        if live_state and live_state.composition:
+            comp_obj = live_state.composition
+            composition_payload = _composition_payload_for_screen(screen, live_state)
+            trigger = live_state.trigger
+            if trigger != CompositionLiveState.TRIGGER_MANUAL:
+                comp_seconds = max(1, int(comp_obj.duration_seconds or 10))
+                comp_ms = comp_seconds * 1000
+                started = live_state.started_at or timezone.now()
+                origin_ms = int(started.timestamp() * 1000)
+                has_start_passes = start_total_ms > 0
+
+                if trigger in (
+                    CompositionLiveState.TRIGGER_START_LOOP,
+                    CompositionLiveState.TRIGGER_PAIR_SIMULTANEOUS,
+                ) or (trigger == CompositionLiveState.TRIGGER_BEFORE_WALL_PASS and has_start_passes):
+                    # Composición al inicio, antes del contenido y de los recorridos de inicio.
+                    comp_start_ms = 0
+                    content_start_ms = comp_ms + start_total_ms
+                    start_pass_shift = comp_ms
+                    end_pass_base = comp_ms + start_total_ms + content_ms
+                elif trigger in (
+                    CompositionLiveState.TRIGGER_BEFORE_WALL_PASS,
+                    CompositionLiveState.TRIGGER_AFTER_LOOP,
+                ):
+                    # Composición al terminar el contenido, antes de los recorridos finales.
+                    comp_start_ms = start_total_ms + content_ms
+                    content_start_ms = start_total_ms
+                    start_pass_shift = 0
+                    end_pass_base = start_total_ms + content_ms + comp_ms
+                else:
+                    # TRIGGER_AFTER_WALL_PASS: después de todos los recorridos.
+                    comp_start_ms = base_cycle_ms
+                    content_start_ms = start_total_ms
+                    start_pass_shift = 0
+                    end_pass_base = start_total_ms + content_ms
+
+                cycle_ms = base_cycle_ms + comp_ms
+                scheduled = True
+                if has_passes:
+                    cursor = start_pass_shift
+                    for p in start_passes:
+                        slot_starts[p.id] = cursor
+                        cursor += p.duration_ms
+                    cursor = end_pass_base
+                    for p in end_passes:
+                        slot_starts[p.id] = cursor
+                        cursor += p.duration_ms
+                if composition_payload is not None:
+                    composition_payload["duration_seconds"] = comp_seconds
+                    composition_payload["schedule"] = {
+                        "origin_ms": origin_ms,
+                        "cycle_ms": cycle_ms,
+                        "comp_start_ms": comp_start_ms,
+                        "comp_duration_ms": comp_ms,
+                        "content_start_ms": content_start_ms,
+                        "content_duration_ms": content_ms,
+                    }
+            elif has_passes:
+                # Manual: los recorridos mantienen su ciclo normal.
+                cursor = 0
+                for p in start_passes:
+                    slot_starts[p.id] = cursor
+                    cursor += p.duration_ms
+                cursor = start_total_ms + content_ms
+                for p in end_passes:
+                    slot_starts[p.id] = cursor
+                    cursor += p.duration_ms
+                cycle_ms = base_cycle_ms
+        elif has_passes:
             cursor = 0
-            slot_starts = {}
             for p in start_passes:
                 slot_starts[p.id] = cursor
                 cursor += p.duration_ms
@@ -1001,15 +1205,7 @@ def playlist_json(request, code):
             for p in end_passes:
                 slot_starts[p.id] = cursor
                 cursor += p.duration_ms
-
-            cycle_ms = start_total_ms + content_ms + end_total_ms
-            scheduled = True
-        else:
-            start_total_ms = 0
-            end_total_ms = 0
-            cycle_ms = 0
-            scheduled = False
-            slot_starts = {}
+            cycle_ms = base_cycle_ms
 
     server_time_ms = int(timezone.now().timestamp() * 1000)
     sync_response_enabled = (sync_enabled and len(group_screens) > 1) or (has_passes and len(group_screens) >= 1)
@@ -1022,12 +1218,6 @@ def playlist_json(request, code):
             "color": screen.category.bg_color or ScreenCategory.DEFAULT_BG_COLOR,
             "image_url": screen.category.bg_image_url,
         }
-
-    composition_payload = None
-    if screen.category_id:
-        live_state = _get_live_composition_state(screen.category)
-        if live_state:
-            composition_payload = _composition_payload_for_screen(screen, live_state)
 
     return JsonResponse({
         "screen": {
@@ -1053,6 +1243,7 @@ def playlist_json(request, code):
             "group_size": len(group_screens) or 1,
             "group_index": group_index,
             "server_time_ms": server_time_ms,
+            "origin_ms": origin_ms,
             "scheduled": scheduled,
             "content_ms": content_ms,
             "start_ms": start_total_ms,
@@ -1125,4 +1316,31 @@ def _build_playlist_version(items, screen=None):
     parts = [str(screen.id) if screen else "0"]
     for item in items:
         parts.append(f"{item.id}:{item.updated_at.isoformat()}:{item.order}")
+    if screen and screen.category_id:
+        category = screen.category
+        for p in category.wall_passes.order_by("order", "id"):
+            parts.append(
+                f"wall:{p.id}:{p.updated_at.isoformat()}:{int(bool(p.active))}:{p.order}:"
+                f"{p.timing}:{p.duration_ms}"
+            )
+        parts.append(f"bg:{category.bg_color}:{category.bg_image.name}")
+        try:
+            st = category.composition_live
+        except CompositionLiveState.DoesNotExist:
+            st = None
+        if st:
+            comp_updated = ""
+            if st.composition_id:
+                comp_obj = st.composition
+                if comp_obj is not None:
+                    comp_updated = comp_obj.updated_at.isoformat()
+            parts.append("live:" + "|".join([
+                str(st.composition_id or ""),
+                st.trigger or "",
+                st.mode or "",
+                st.started_at.isoformat() if st.started_at else "",
+                st.ends_at.isoformat() if st.ends_at else "",
+                st.updated_at.isoformat() if st.updated_at else "",
+                comp_updated,
+            ]))
     return sha1("|".join(parts).encode()).hexdigest()[:16]

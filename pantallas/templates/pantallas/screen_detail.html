@@ -6,7 +6,7 @@
 
 <div class="page-header">
     <div>
-        <div class="actions" style="margin-bottom:12px;">
+        <div class="actions page-back-actions">
             <a class="btn small secondary" href="{% url 'pantallas:dashboard' %}">{% icon "arrow-left" %} Volver al panel</a>
         </div>
         <h2 class="page-title">{{ screen.name }}</h2>
@@ -17,7 +17,7 @@
     </div>
 </div>
 
-<section class="card" style="margin-bottom:24px;">
+<section class="card section-gap">
     <div class="screen-header">
         <div>
             <div class="detail-list">
@@ -39,7 +39,7 @@
                 </div>
             </div>
 
-            <div class="actions" style="margin-bottom:16px;">
+            <div class="actions section-gap-sm">
                 {% if screen.active %}
                     <span class="status on">Pantalla activa</span>
                 {% else %}
@@ -49,11 +49,11 @@
 
             <div class="actions">
                 <a class="btn small dark" href="{% url 'pantallas:tv_screen' screen.code %}?t={{ screen.access_token }}" target="_blank">Abrir visor TV</a>
-                <button class="btn small secondary" type="button" onclick="copyTvUrl()">Copiar enlace</button>
+                <button class="btn small secondary" type="button" id="copyTvUrlBtn" data-tv-url="{% url 'pantallas:tv_screen' screen.code %}?t={{ screen.access_token }}">Copiar enlace</button>
             </div>
-            <p id="copyFeedback" class="muted" style="margin-top:10px; display:none; color:var(--success); font-weight:600;">Enlace copiado.</p>
+            <p id="copyFeedback" class="muted copy-feedback is-hidden">Enlace copiado.</p>
 
-            <form method="post" action="{% url 'pantallas:screen_delete' screen.id %}" style="margin-top:20px; padding-top:20px; border-top:1px solid var(--line);" onsubmit="return confirm('¿Eliminar esta pantalla? También se eliminarán publicidades que solo estén asignadas a esta pantalla.');">
+            <form method="post" action="{% url 'pantallas:screen_delete' screen.id %}" class="screen-delete-form" data-confirm="¿Eliminar esta pantalla? También se eliminarán publicidades que solo estén asignadas a esta pantalla." data-danger="1" data-ok="Eliminar" data-title="Eliminar pantalla">
                 {% csrf_token %}
                 <button class="btn small danger" type="submit">Eliminar pantalla</button>
             </form>
@@ -68,20 +68,20 @@
     </div>
 </section>
 
-<section class="card section-card" style="margin-bottom:24px;">
+<section class="card section-card section-gap">
     <div class="section-head">
         <div>
-            <h2 style="margin:0;">Carpetas de publicidad</h2>
-            <p style="margin:8px 0 0; color:var(--text-soft);">Imágenes y videos separados por carpeta. Las imágenes tienen editor de línea de tiempo; los videos se gestionan en galería.</p>
+            <h2 class="section-title-plain">Carpetas de publicidad</h2>
+            <p class="section-lead">Imágenes y videos separados por carpeta. Las imágenes tienen editor de línea de tiempo; los videos se gestionan en galería.</p>
         </div>
         <div class="actions">
             
             <button class="btn small" type="button" id="editorSaveBtn">Guardar cambios</button>
         </div>
     </div>
-    <p id="editorStatus" class="muted" style="margin:-6px 0 12px; min-height:20px;"></p>
+    <p id="editorStatus" class="muted editor-status-line"></p>
 
-    <div class="content-toolbar actions" style="margin-bottom:14px;">
+    <div class="content-toolbar actions content-toolbar-spaced">
         <button type="button" class="btn small secondary filter-btn active" data-filter="all">Todo</button>
         <button type="button" class="btn small secondary filter-btn" data-filter="photo">Imágenes</button>
         <button type="button" class="btn small secondary filter-btn" data-filter="video">Videos</button>
@@ -91,20 +91,20 @@
         <div class="simple-images-layout">
             <div class="simple-gallery cardish">
                 <div class="editor-panel-head">
-                    <div><strong>Contenido</strong><div class="muted" style="font-size:12px;">Carátulas siempre visibles. Haz clic o arrastra al timeline para agregar.</div></div>
-                    <div class="actions" style="gap:6px;">
+                    <div><strong>Contenido</strong><div class="muted text-sm">Carátulas siempre visibles. Haz clic o arrastra al timeline para agregar. Puedes subir varios archivos a la vez o arrastrarlos aquí.</div></div>
+                    <div class="actions actions-tight">
                         <button type="button" class="btn small secondary" id="toggleSelectModeBtn">Seleccionar</button>
                         <button type="button" class="btn small" id="quickUploadBtn">Subir contenido</button>
                     </div>
-                    <form id="quickUploadForm" method="post" action="{% url 'pantallas:media_create_for_screen' screen.id %}" enctype="multipart/form-data" style="display:none;">
+                    <form id="quickUploadForm" method="post" action="{% url 'pantallas:media_create_for_screen' screen.id %}" enctype="multipart/form-data" class="is-hidden">
                         {% csrf_token %}
                         <input id="quickUploadInput" type="file" name="files" multiple accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm">
                     </form>
                 </div>
-                <div id="bulkActionsBar" class="bulk-actions" style="display:none;">
-                    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;"><input type="checkbox" id="bulkSelectAll"> Todos</label>
-                    <span id="bulkCount" class="muted" style="font-size:12px;">0 seleccionados</span>
-                    <div style="margin-left:auto;display:flex;gap:6px;">
+                <div id="bulkActionsBar" class="bulk-actions is-hidden">
+                    <label class="bulk-select-all"><input type="checkbox" id="bulkSelectAll"> Todos</label>
+                    <span id="bulkCount" class="muted text-sm">0 seleccionados</span>
+                    <div class="bulk-actions-buttons">
                         <button type="button" class="btn small danger" id="bulkDeleteBtn">Eliminar seleccionados</button>
                         <button type="button" class="btn small secondary" id="bulkCancelBtn">Cancelar</button>
                     </div>
@@ -149,13 +149,13 @@
         <div class="simple-timeline cardish">
             <div class="editor-panel-head">
                 <strong>Línea de tiempo</strong>
-                <span class="muted" style="font-size:12px;">Arrastra carátulas para ordenar. Clic para editar.</span>
+                <span class="muted text-sm">Arrastra carátulas para ordenar. Clic para editar.</span>
             </div>
             <div class="timeline-track" id="timelineTrack" data-dropzone="1"></div>
             <div class="timeline-summary"><span id="timelineTotal">Duración total: 0s</span><span class="muted">· Se reproduce en bucle</span></div>
         </div>
 
-        <div id="imageEditorDrawer" class="image-editor-drawer cardish" style="display:none;">
+        <div id="imageEditorDrawer" class="image-editor-drawer cardish is-hidden">
             <div class="editor-panel-head">
                 <strong id="inspectorTitle">Editar contenido</strong>
                 <div class="actions">
@@ -171,27 +171,27 @@
                 <div class="drawer-preview" id="inspectorPreview"></div>
                 <div>
                     <label class="timeline-field" id="durationField"><span>Duración (segundos)</span><input class="input" type="number" id="inspectorDuration" min="3" max="120" step="1"><small class="muted" id="inspectorDurationHelp">Recomendado: 8s para imágenes.</small></label>
-                    <label class="timeline-field" id="displayModeField" style="margin-top:10px;"><span>Visualización en TV</span>
+                    <label class="timeline-field field-spaced" id="displayModeField"><span>Visualización en TV</span>
                         <select class="input" id="inspectorDisplayMode">
                             <option value="contain">Ajustar (se ve completa)</option>
                             <option value="cover">Rellenar pantalla (recorta bordes)</option>
                         </select>
                     </label>
-                    <label class="timeline-field" id="bgColorField" style="margin-top:10px;"><span>Color de fondo</span>
+                    <label class="timeline-field field-spaced" id="bgColorField"><span>Color de fondo</span>
                         <select class="input" id="inspectorBgColor">
                             <option value="#000000">Negro</option>
                             <option value="#111827">Gris oscuro</option>
                             <option value="#ffffff">Blanco</option>
                         </select>
                     </label>
-                    <div class="timeline-field" style="margin-top:10px;"><span>Estado</span><label class="checkbox-row" style="margin-top:6px;cursor:pointer;"><input type="checkbox" id="inspectorActive"><span>Mostrar en TV</span></label></div>
+                    <div class="timeline-field field-spaced"><span>Estado</span><label class="checkbox-row inspector-active-row"><input type="checkbox" id="inspectorActive"><span>Mostrar en TV</span></label></div>
                 </div>
                 <div class="drawer-anims" id="animSection">
-                    <div class="timeline-field"><span>Animaciones</span><div class="muted" style="font-size:12px;">Selecciona una animación y ajusta su duración.</div></div>
-                    <div class="timeline-field" style="margin:8px 0 10px;"><span id="animDurationLabel">Duración del efecto</span>
-                        <div style="display:flex;gap:8px;align-items:center;">
-                            <input class="input" type="range" id="inspectorAnimDurationRange" min="200" max="3000" step="100" style="flex:1;" aria-labelledby="animDurationLabel">
-                            <input class="input" type="number" id="inspectorAnimDuration" min="200" max="4000" step="50" style="width:110px;" aria-label="Duración del efecto en milisegundos">
+                    <div class="timeline-field"><span>Animaciones</span><div class="muted text-sm">Selecciona una animación y ajusta su duración.</div></div>
+                    <div class="timeline-field anim-duration-field"><span id="animDurationLabel">Duración del efecto</span>
+                        <div class="anim-duration-row">
+                            <input class="input anim-duration-range" type="range" id="inspectorAnimDurationRange" min="200" max="3000" step="100" aria-labelledby="animDurationLabel">
+                            <input class="input anim-duration-input" type="number" id="inspectorAnimDuration" min="200" max="4000" step="50" aria-label="Duración del efecto en milisegundos">
                         </div>
                         <small class="muted">Milisegundos (200–4000). Aplica a la entrada del contenido.</small>
                     </div>
@@ -199,8 +199,8 @@
                 </div>
             </div>
         </div>
-        <div id="inspectorEmpty" style="display:none;"></div>
-        <div id="inspectorBody" style="display:none;"></div>
+        <div id="inspectorEmpty" class="is-hidden"></div>
+        <div id="inspectorBody" class="is-hidden"></div>
     </div>
 
     {{ animation_choices|json_script:"animationChoicesData" }}
@@ -216,135 +216,17 @@
     <div class="media-modal-box" role="dialog" aria-modal="true" aria-labelledby="mediaModalTitle">
         <div class="media-modal-header">
             <h3 id="mediaModalTitle">Vista previa</h3>
-            <button class="preview-close" type="button" onclick="closeMediaPreview()">Cerrar</button>
+            <button class="preview-close" type="button" id="mediaModalCloseBtn">Cerrar</button>
         </div>
         <div id="mediaModalContent" class="media-modal-content"></div>
     </div>
 </div>
 
-<script>
-    function copyTvUrl() {
-        var url = window.location.origin + "{% url 'pantallas:tv_screen' screen.code %}?t={{ screen.access_token|escapejs }}";
-        var feedback = document.getElementById("copyFeedback");
-        function show() {
-            feedback.style.display = "block";
-            setTimeout(function () { feedback.style.display = "none"; }, 1800);
-        }
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(url).then(show).catch(function () { if (window.tvPrompt) { tvPrompt("Copia este enlace:", url, {title:"Enlace de TV", okText:"Cerrar", cancelText:""}); } else { if (window.tvPrompt) { tvPrompt("Copia este enlace:", url, {title:"Enlace de TV", okText:"Cerrar", cancelText:""}); } else { window.prompt("Copia este enlace:", url); } } });
-        } else {
-            window.prompt("Copia este enlace:", url);
-        }
-    }
+<script id="screenDetailConfig" type="application/json">{"saveUrl": "{% url 'pantallas:screen_timeline_save' screen.id %}", "screenId": {{ screen.id }}}</script>
 
-    function openMediaPreview(type, title, url) {
-        var modal = document.getElementById("mediaModal");
-        var titleBox = document.getElementById("mediaModalTitle");
-        var content = document.getElementById("mediaModalContent");
-        titleBox.textContent = title;
-        content.innerHTML = "";
+{% endblock %}
 
-        if (type === "video") {
-            var video = document.createElement("video");
-            video.src = url;
-            video.controls = true;
-            video.autoplay = true;
-            video.muted = true;
-            video.setAttribute("playsinline", "");
-            content.appendChild(video);
-            video.play().catch(function () {});
-        } else {
-            var img = document.createElement("img");
-            img.src = url;
-            img.alt = title;
-            content.appendChild(img);
-        }
-
-        modal.classList.add("active");
-        modal.setAttribute("aria-hidden", "false");
-    }
-
-    function closeMediaPreview() {
-        var modal = document.getElementById("mediaModal");
-        var content = document.getElementById("mediaModalContent");
-        content.innerHTML = "";
-        modal.classList.remove("active");
-        modal.setAttribute("aria-hidden", "true");
-    }
-
-    async function startMiniTvPreview(box) {
-        var playlistUrl = box.dataset.playlistUrl;
-        if (!playlistUrl) return;
-        var timer = null;
-        var refreshTimer = null;
-        async function loadAndPlay() {
-            if (timer) { clearTimeout(timer); timer = null; }
-            try {
-                var response = await fetch(playlistUrl + (playlistUrl.indexOf('?')>=0?'&':'?') + "_=" + Date.now(), { cache: "no-store" });
-                var data = await response.json();
-                var items = data.items || [];
-                if (!items.length) { box.innerHTML = '<span>Sin contenido</span>'; return; }
-                var index = 0;
-                function showNext() {
-                    if (!items.length) return;
-                    var item = items[index % items.length];
-                    box.innerHTML = "";
-                    if (item.type === "video") {
-                        var video = document.createElement("video");
-                        video.src = item.url; video.muted = true; video.preload = "metadata"; video.playsInline = true;
-                        video.setAttribute("muted", ""); video.setAttribute("playsinline", ""); video.setAttribute("preload","metadata");
-                        box.appendChild(video);
-                        timer = setTimeout(function () { index = (index + 1) % items.length; showNext(); }, Math.max(item.duration_seconds || 8, 5) * 1000);
-                    } else {
-                        var img = document.createElement("img");
-                        img.src = item.url; img.alt = item.title || "Publicidad"; img.loading = "lazy"; img.decoding = "async";
-                        box.appendChild(img);
-                        timer = setTimeout(function () { index = (index + 1) % items.length; showNext(); }, Math.max(item.duration_seconds || 5, 3) * 1000);
-                    }
-                }
-                showNext();
-            } catch (e) { box.innerHTML = '<span>Sin conexión</span>'; }
-        }
-        loadAndPlay();
-        refreshTimer = setInterval(loadAndPlay, 60000);
-    }
-
-    document.addEventListener("DOMContentLoaded", function () {
-        var boxes = document.querySelectorAll(".live-tv-preview");
-        function start(box) {
-            if (box.dataset.previewStarted) return;
-            box.dataset.previewStarted = "1";
-            startMiniTvPreview(box);
-        }
-
-        if (!("IntersectionObserver" in window)) {
-            boxes.forEach(start);
-            return;
-        }
-
-        var observer = new IntersectionObserver(function (entries) {
-            entries.forEach(function (entry) {
-                if (entry.isIntersecting) {
-                    start(entry.target);
-                    observer.unobserve(entry.target);
-                }
-            });
-        }, { rootMargin: "120px" });
-
-        boxes.forEach(function (box) { observer.observe(box); });
-    });
-    document.addEventListener("keydown", function (event) { if (event.key === "Escape") closeMediaPreview(); });
-    document.getElementById("mediaModal").addEventListener("click", function (event) {
-        if (event.target.id === "mediaModal") closeMediaPreview();
-    });
-</script>
-
-<script>
-window.SD_CONFIG = {
-  saveUrl: "{% url 'pantallas:screen_timeline_save' screen.id %}",
-  screenId: {{ screen.id }}
-};
-</script>
+{% block extra_js %}
+<script src="{% static 'pantallas/js/live_preview.js' %}"></script>
 <script src="{% static 'pantallas/js/screen_detail.js' %}"></script>
-
 {% endblock %}
