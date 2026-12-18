@@ -1,0 +1,161 @@
+{% extends "pantallas/base.html" %}
+
+{% block content %}
+
+<div class="page-header">
+    <div>
+        <div class="actions" style="margin-bottom:12px;">
+            <a class="btn small secondary" href="{% url 'pantallas:dashboard' %}">← Volver al panel</a>
+        </div>
+        <h2 class="page-title">{{ title }}</h2>
+        <p class="page-subtitle">Completa los datos. Los cambios se aplican al guardar.</p>
+    </div>
+</div>
+
+<section class="card form-box">
+    <form method="post" enctype="multipart/form-data" novalidate>
+        {% csrf_token %}
+
+        {% if form.non_field_errors %}
+            <div class="form-errors">
+                <strong>Revisa estos datos:</strong>
+                {{ form.non_field_errors }}
+            </div>
+        {% endif %}
+
+        <div class="form-grid">
+            {% for field in form %}
+                {% if field.field.widget.input_type == "checkbox" %}
+                    <div class="field">
+                        <div class="checkbox-row">
+                            {{ field }}
+                            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        </div>
+                        {% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}
+                        {{ field.errors }}
+                    </div>
+                {% else %}
+                    <div class="field">
+                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+
+                        {% if field.name == "file" %}
+                            <div id="uploadPreviewBox" class="preview-upload-box">
+                                <div class="preview-upload-label">Vista previa del archivo</div>
+                                <div id="uploadPreviewContent"></div>
+                                <div class="preview-upload-actions">
+                                    <button class="btn small secondary" type="button" onclick="openUploadPreview()">Ver en grande</button>
+                                </div>
+                            </div>
+                        {% endif %}
+
+                        {% if field.help_text %}<span class="helptext">{{ field.help_text }}</span>{% endif %}
+                        {{ field.errors }}
+                    </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+
+        <div class="form-actions">
+            <button class="btn" type="submit">{{ button_text }}</button>
+            <a class="btn secondary" href="{% url 'pantallas:dashboard' %}">Cancelar</a>
+        </div>
+    </form>
+</section>
+
+<div id="uploadModal" class="media-modal" aria-hidden="true">
+    <div class="media-modal-box" role="dialog" aria-modal="true">
+        <div class="media-modal-header">
+            <h3>Vista previa</h3>
+            <button class="preview-close" type="button" onclick="closeUploadPreview()">Cerrar</button>
+        </div>
+        <div id="uploadModalContent" class="media-modal-content"></div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        var fileInput = document.querySelector('input[type="file"]');
+        var previewBox = document.getElementById("uploadPreviewBox");
+        var previewContent = document.getElementById("uploadPreviewContent");
+        var fileTypeSelect = document.querySelector('select[name="file_type"]');
+        var selectedFileUrl = null;
+        var selectedFileType = null;
+
+        if (fileInput) {
+            fileInput.addEventListener("change", function () {
+                var file = this.files[0];
+                if (selectedFileUrl) { try { URL.revokeObjectURL(selectedFileUrl); } catch (e) {} }
+                previewContent.innerHTML = "";
+                selectedFileUrl = null;
+                selectedFileType = null;
+
+                if (!file) { previewBox.classList.remove("active"); return; }
+
+                var url = URL.createObjectURL(file);
+                selectedFileUrl = url;
+
+                if (file.type.indexOf("video/") === 0) {
+                    selectedFileType = "video";
+                    var video = document.createElement("video");
+                    video.src = url;
+                    video.controls = true;
+                    video.muted = true;
+                    video.playsInline = true;
+                    previewContent.appendChild(video);
+                    previewBox.classList.add("active");
+                    if (fileTypeSelect) fileTypeSelect.value = "video";
+                } else if (file.type.indexOf("image/") === 0) {
+                    selectedFileType = "photo";
+                    var img = document.createElement("img");
+                    img.src = url;
+                    img.alt = "Vista previa";
+                    previewContent.appendChild(img);
+                    previewBox.classList.add("active");
+                    if (fileTypeSelect) fileTypeSelect.value = "photo";
+                } else {
+                    previewContent.innerHTML = '<p class="muted" style="margin:0;">Archivo seleccionado. No se puede previsualizar este formato.</p>';
+                    previewBox.classList.add("active");
+                }
+            });
+        }
+
+        window.openUploadPreview = function () {
+            if (!selectedFileUrl) return;
+            var modal = document.getElementById("uploadModal");
+            var content = document.getElementById("uploadModalContent");
+            content.innerHTML = "";
+            if (selectedFileType === "video") {
+                var video = document.createElement("video");
+                video.src = selectedFileUrl; video.controls = true; video.autoplay = true; video.muted = true;
+                content.appendChild(video);
+            } else {
+                var img = document.createElement("img");
+                img.src = selectedFileUrl; img.alt = "Vista previa";
+                content.appendChild(img);
+            }
+            modal.classList.add("active");
+            modal.setAttribute("aria-hidden", "false");
+        };
+
+        window.closeUploadPreview = function () {
+            var modal = document.getElementById("uploadModal");
+            var content = document.getElementById("uploadModalContent");
+            content.innerHTML = "";
+            modal.classList.remove("active");
+            modal.setAttribute("aria-hidden", "true");
+        };
+
+        document.addEventListener("keydown", function (event) {
+            if (event.key === "Escape") closeUploadPreview();
+        });
+        var uploadModal = document.getElementById("uploadModal");
+        if (uploadModal) {
+            uploadModal.addEventListener("click", function (event) {
+                if (event.target.id === "uploadModal") closeUploadPreview();
+            });
+        }
+    })();
+</script>
+
+{% endblock %}

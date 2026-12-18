@@ -1,0 +1,38 @@
+{% extends "pantallas/base.html" %}
+
+{% block content %}
+
+<section class="card form-box">
+    <h2>{{ title }}</h2>
+
+    <form method="post">
+        {% csrf_token %}
+
+        {{ form.non_field_errors }}
+
+        <label for="{{ form.name.id_for_label }}">Nombre de pantalla</label>
+        {{ form.name }}
+        {{ form.name.errors }}
+
+        <label for="{{ form.code.id_for_label }}">Código único</label>
+        {{ form.code }}
+        <p class="helptext">Ejemplo: tv-caja, tv-salon, tv-entrada</p>
+        {{ form.code.errors }}
+
+        <label for="{{ form.location.id_for_label }}">Ubicación</label>
+        {{ form.location }}
+        {{ form.location.errors }}
+
+        <label for="{{ form.active.id_for_label }}">
+            {{ form.active }} Activa
+        </label>
+        {{ form.active.errors }}
+
+        <br><br>
+
+        <button class="btn" type="submit">Guardar pantalla</button>
+        <a class="btn secondary" href="{% url 'pantallas:dashboard' %}">Volver</a>
+    </form>
+</section>
+
+{% endblock %}

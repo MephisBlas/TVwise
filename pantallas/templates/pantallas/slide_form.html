@@ -1,0 +1,46 @@
+{% extends "pantallas/base.html" %}
+
+{% block content %}
+
+<section class="card form-box">
+    <h2>{{ title }}</h2>
+
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+
+        {{ form.non_field_errors }}
+
+        <label for="{{ form.title.id_for_label }}">Título</label>
+        {{ form.title }}
+        {{ form.title.errors }}
+
+        <label for="{{ form.image.id_for_label }}">Imagen</label>
+        {{ form.image }}
+        {{ form.image.errors }}
+
+        <label for="{{ form.active.id_for_label }}">
+            {{ form.active }} Activa
+        </label>
+        {{ form.active.errors }}
+
+        <label for="{{ form.duration_seconds.id_for_label }}">Duración en segundos</label>
+        {{ form.duration_seconds }}
+        {{ form.duration_seconds.errors }}
+
+        <label for="{{ form.order.id_for_label }}">Orden</label>
+        {{ form.order }}
+        {{ form.order.errors }}
+
+        <label>Pantallas asignadas</label>
+        <p class="helptext">Si no seleccionas ninguna pantalla, aparecerá en todas.</p>
+        {{ form.screens }}
+        {{ form.screens.errors }}
+
+        <br><br>
+
+        <button class="btn" type="submit">Guardar</button>
+        <a class="btn secondary" href="{% url 'pantallas:dashboard' %}">Volver</a>
+    </form>
+</section>
+
+{% endblock %}

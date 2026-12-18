@@ -1,0 +1,81 @@
+# TVwise
+
+Backend Django para administrar y reproducir publicidad en las televisores del restaurante.
+
+- **Panel** (`/`): categorías, pantallas, carga de fotos/videos, activar/desactivar publicidad. Requiere inicio de sesión.
+- **Visor TV** (`/tv/<codigo>/`): página a pantalla completa que rota la publicidad de esa pantalla.
+- **Playlist** (`/api/playlist/<codigo>/`): JSON que consume el visor cada 60 segundos.
+- **Admin** (`/django-admin/`): administración estándar de Django.
+
+## Instalación local
+
+En PowerShell, desde la carpeta del proyecto:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env
+```
+
+Genera una clave secreta y pégala en `.env` reemplazando `DJANGO_SECRET_KEY`:
+
+```powershell
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+Luego:
+
+```powershell
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
+```
+
+Ingresa a `http://127.0.0.1:8000/` con el usuario creado. Para abrir una TV: `http://127.0.0.1:8000/tv/<codigo-de-la-pantalla>/`.
+
+## Configuración (.env)
+
+| Variable | Uso |
+| --- | --- |
+| `DJANGO_DEBUG` | `True` solo en desarrollo. En producción debe ser `False`. |
+| `DJANGO_SECRET_KEY` | Clave aleatoria. Obligatoria cuando `DEBUG=False`. |
+| `DJANGO_ALLOWED_HOSTS` | Dominios/IPs permitidos, separados por coma. Ej: `tvwise.local,192.168.1.10`. |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Orígenes completos (`https://...`) si el panel se sirve detrás de proxy/HTTPS. |
+| `DJANGO_CORS_ALLOWED_ORIGINS` | Orígenes autorizados si algún día el frontend vive en otro dominio. |
+| `DJANGO_LANGUAGE_CODE` / `DJANGO_TIME_ZONE` | Idioma y zona horaria. |
+| `DJANGO_SECURE_SSL_REDIRECT` | Redirigir todo a HTTPS (solo con HTTPS funcionando). |
+| `DJANGO_SESSION_COOKIE_SECURE` / `DJANGO_CSRF_COOKIE_SECURE` | Cookies solo por HTTPS. |
+| `DJANGO_HSTS_SECONDS` | HSTS; usar `31536000` cuando el HTTPS esté confirmado. |
+| `DJANGO_BEHIND_PROXY` | Activar si nginx/traefik termina TLS y envía `X-Forwarded-Proto`. |
+
+## Puesta en producción
+
+1. Copiar `.env.example` a `.env`, setear `DJANGO_DEBUG=False`, secret key, hosts y HTTPS.
+2. `python manage.py check --deploy` para revisar la configuración.
+3. `python manage.py collectstatic` (los archivos se guardan en `staticfiles/`).
+4. Servir `/static/` y `/media/` con nginx (o el servidor web que uses). En producción **no** conviene servir media desde Django.
+5. Ejemplo con gunicorn: `gunicorn config.wsgi:application --bind 127.0.0.1:8000`.
+6. Hacer backups de `db.sqlite3` y de la carpeta `media/` (son toda la publicidad cargada).
+
+## Seguridad
+
+- El panel y el admin requieren login. Cambia la contraseña del usuario desde **Cambiar clave**.
+- El visor TV y la playlist son **públicos a propósito** para que las TVs puedan cargar sin iniciar sesión. Se accede por el código de la pantalla. No expongas esas URLs a Internet; si necesitas exponerlas, el siguiente paso es agregar un token secreto por pantalla.
+- La playlist devuelve las URLs de media **relativas** (`/media/...`), para que la TV cargue las imágenes desde el mismo host con el que abrió el visor (IP local, túnel o proxy).
+- El visor consulta `/api/playlist/<codigo>/version/` cada 3 segundos: al subir, activar/desactivar o eliminar publicidad, la TV **se actualiza sola** sin intervención. El cambio se aplica sin recargar la página para no perder el modo pantalla completa (si quieres recarga completa, abre con `?hardreload=1`).
+- El visor intenta entrar en **pantalla completa** al abrirse. Si el navegador lo bloquea, aparece un botón "Pantalla completa" arriba a la derecha; también se puede usar la tecla de opciones del control remoto → *Pantalla completa*.
+- Para probar desde otro dispositivo, el host del link debe estar en `DJANGO_ALLOWED_HOSTS` y el servidor debe escuchar en todas las interfaces: `python manage.py runserver 0.0.0.0:8000`. Si usas un proxy que reescribe el `Host`, activa `DJANGO_USE_X_FORWARDED_HOST=True`.
+- `requirements.txt` está en UTF-8 y `python-dotenv` se usa para leer `.env`.
+
+## Tests
+
+```powershell
+python manage.py test
+```
+
+## Solución de problemas
+
+- **Imágenes en negro con `ERR_BLOCKED_BY_CLIENT`**: algunos bloqueadores de anuncios detectan la palabra "publicidad" en la URL. Las rutas de media usan `/media/tvwise/...` a propósito. Si persiste, prueba en modo incógnito o desactiva la extensión en el navegador de la TV.
+- **Pantalla negra desde otro dispositivo**: verifica `DJANGO_ALLOWED_HOSTS`, que el servidor corra con `0.0.0.0` y que la URL termine en `/tv/<codigo>/`.
+- **Usas el port forwarding de VS Code / Codespaces**: la URL es `https://<codespace>-8000.app.github.dev/tv/<codigo>/`. Pon el puerto en **Público** en el panel "Puertos" (si queda privado, GitHub pide login y la TV nunca llega a Django). Configura además `DJANGO_BEHIND_PROXY=True`, `DJANGO_USE_X_FORWARDED_HOST=True` y `DJANGO_CSRF_TRUSTED_ORIGINS=http://localhost:8000,http://127.0.0.1:8000,https://*.app.github.dev` (no quites el localhost o tendrás un 403 de CSRF desde la PC).

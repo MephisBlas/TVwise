@@ -1,0 +1,57 @@
+{% extends "pantallas/base.html" %}
+
+{% block content %}
+
+<section class="card form-box">
+    <h2>{{ title }}</h2>
+
+    <form method="post">
+        {% csrf_token %}
+
+        {{ form.non_field_errors }}
+
+        <label for="{{ form.name.id_for_label }}">Nombre de categoría</label>
+        {{ form.name }}
+        {{ form.name.errors }}
+
+        <label for="{{ form.code.id_for_label }}">Código</label>
+        {{ form.code }}
+        <p class="helptext">Ejemplo: caja, barra, sala</p>
+        {{ form.code.errors }}
+
+        <label for="{{ form.description.id_for_label }}">Descripción</label>
+        {{ form.description }}
+        {{ form.description.errors }}
+
+        <label for="{{ form.active.id_for_label }}">
+            {{ form.active }} Activa
+        </label>
+
+        <label for="{{ form.sync_enabled.id_for_label }}">
+            {{ form.sync_enabled }} Permitir contenido sincronizado en esta categoría
+        </label>
+
+        <p class="helptext">
+            Esto servirá más adelante para imágenes o videos compartidos entre varias pantallas.
+        </p>
+
+        <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+
+        <h3>Agregar pantallas registradas</h3>
+        <p class="helptext">
+            Marca las pantallas que pertenecen a esta categoría. Por ejemplo, dentro de Caja puedes agregar TV Caja 1 y TV Caja 2.
+        </p>
+
+        <div class="card" style="background: #fff7f7; box-shadow: none;">
+            {{ form.screens }}
+            {{ form.screens.errors }}
+        </div>
+
+        <br>
+
+        <button class="btn" type="submit">Guardar categoría</button>
+        <a class="btn secondary" href="{% url 'pantallas:dashboard' %}">Volver</a>
+    </form>
+</section>
+
+{% endblock %}

@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ screen.name }}</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <style>
+        html, body {
+            margin: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            overflow: hidden;
+        }
+
+        #stage {
+            width: 100vw;
+            height: 100vh;
+            background: #000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        img,
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            background: #000;
+        }
+
+        @supports not (object-fit: contain) {
+            img,
+            video {
+                width: auto;
+                height: auto;
+                max-width: 100%;
+                max-height: 100%;
+            }
+        }
+
+        #message {
+            color: white;
+            font-family: Arial, sans-serif;
+            font-size: 30px;
+            text-align: center;
+            padding: 30px;
+        }
+
+        #debug {
+            display: none;
+            position: fixed;
+            left: 12px;
+            top: 12px;
+            z-index: 9999;
+            max-width: 80vw;
+            padding: 10px 12px;
+            border-radius: 8px;
+            background: rgba(0, 0, 0, 0.78);
+            color: #7CFC00;
+            font: 12px/1.5 Consolas, monospace;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        #debug.active {
+            display: block;
+        }
+
+        #fsBtn {
+            display: none;
+            position: fixed;
+            right: 12px;
+            top: 12px;
+            z-index: 10000;
+            padding: 9px 13px;
+            border: 1px solid rgba(255, 255, 255, 0.45);
+            border-radius: 9px;
+            background: rgba(0, 0, 0, 0.62);
+            color: #ffffff;
+            font: 13px Arial, sans-serif;
+            cursor: pointer;
+        }
+
+        #fsBtn.visible {
+            display: block;
+        }
+
+        .anim-none { animation: none; }
+        .anim-fade { animation: fadeIn 700ms ease-out; }
+        .anim-zoom { animation: zoomIn 900ms ease-out; }
+        .anim-slide-right { animation: slideRight 700ms ease-out; }
+        .anim-slide-left { animation: slideLeft 700ms ease-out; }
+        .anim-slide-up { animation: slideUp 700ms ease-out; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes zoomIn {
+            from { opacity: 0; transform: scale(1.08); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        @keyframes slideRight {
+            from { opacity: 0; transform: translateX(90px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        @keyframes slideLeft {
+            from { opacity: 0; transform: translateX(-90px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(80px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+<div id="stage">
+    <div id="message">Cargando publicidad...</div>
+</div>
+
+<div id="debug"></div>
+
+<button id="fsBtn" type="button">Pantalla completa</button>
+
+<script>
+/* ES5 + XMLHttpRequest para maximizar compatibilidad con navegadores de Smart TV. */
+(function () {
+    var playlistUrl = "{{ playlist_url }}";
+    var versionUrl = "{{ version_url }}";
+    var items = [];
+    var index = 0;
+    var timer = null;
+    var watchDog = null;
+    var lastSignature = "";
+    var lastVersion = "";
+    var isPlaying = false;
+
+    var debugEnabled = /[?&]debug=1(?:&|$)/.test(window.location.search);
+    var hardReload = /[?&]hardreload=1(?:&|$)/.test(window.location.search);
+    var debugBox = document.getElementById("debug");
+    var fsBtn = document.getElementById("fsBtn");
+
+    function debug(text) {
+        if (!debugEnabled || !debugBox) {
+            return;
+        }
+
+        debugBox.className = "active";
+        debugBox.textContent = text;
+    }
+
+    debug("URL: " + window.location.href + "\nPlaylist: " + playlistUrl + "\nEstado: cargando...");
+
+    function isFullscreen() {
+        return !!(
+            document.fullscreenElement ||
+            document.webkitFullscreenElement ||
+            document.mozFullScreenElement ||
+            document.msFullscreenElement
+        );
+    }
+
+    function requestFullscreen() {
+        var el = document.documentElement;
+        var result = null;
+
+        try {
+            if (el.requestFullscreen) {
+                result = el.requestFullscreen();
+            } else if (el.webkitRequestFullscreen) {
+                result = el.webkitRequestFullscreen();
+            } else if (el.webkitRequestFullScreen) {
+                result = el.webkitRequestFullScreen();
+            } else if (el.mozRequestFullScreen) {
+                result = el.mozRequestFullScreen();
+            } else if (el.msRequestFullscreen) {
+                result = el.msRequestFullscreen();
+            }
+        } catch (error) {}
+
+        if (result && result.catch) {
+            result.catch(function () {});
+        }
+    }
+
+    function updateFullscreenButton() {
+        if (!fsBtn) {
+            return;
+        }
+
+        fsBtn.className = isFullscreen() ? "" : "visible";
+    }
+
+    if (fsBtn) {
+        fsBtn.onclick = function () {
+            requestFullscreen();
+        };
+    }
+
+    document.addEventListener("fullscreenchange", updateFullscreenButton);
+    document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
+    document.addEventListener("mozfullscreenchange", updateFullscreenButton);
+
+    requestFullscreen();
+    setTimeout(updateFullscreenButton, 1500);
+
+    function checkVersion() {
+        var xhr = new XMLHttpRequest();
+
+        xhr.open("GET", versionUrl + "?_=" + new Date().getTime(), true);
+
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4 || xhr.status < 200 || xhr.status >= 300) {
+                return;
+            }
+
+            try {
+                var data = JSON.parse(xhr.responseText);
+
+                if (!lastVersion) {
+                    lastVersion = data.version;
+                    return;
+                }
+
+                if (data.version !== lastVersion) {
+                    lastVersion = data.version;
+
+                    if (hardReload) {
+                        debug("Cambio detectado: " + data.version +
+                              "\nRecargando la página...");
+                        window.location.reload();
+                    } else {
+                        debug("Cambio detectado: " + data.version +
+                              "\nActualizando playlist sin recargar...");
+                        loadPlaylist();
+                    }
+                }
+            } catch (error) {}
+        };
+
+        xhr.send();
+    }
+
+    function requestPlaylist(onSuccess, onError) {
+        var xhr = new XMLHttpRequest();
+
+        xhr.open("GET", playlistUrl + "?_=" + new Date().getTime(), true);
+
+        xhr.onreadystatechange = function () {
+            if (xhr.readyState !== 4) {
+                return;
+            }
+
+            if (xhr.status >= 200 && xhr.status < 300) {
+                try {
+                    onSuccess(JSON.parse(xhr.responseText));
+                } catch (error) {
+                    onError("respuesta inválida");
+                }
+            } else {
+                onError("HTTP " + xhr.status);
+            }
+        };
+
+        xhr.onerror = function () {
+            onError("sin conexión");
+        };
+
+        xhr.send();
+    }
+
+    function buildSignature(list) {
+        var signature = "";
+
+        for (var i = 0; i < list.length; i++) {
+            var item = list[i];
+
+            signature += [
+                item.id,
+                item.updated_at,
+                item.duration_seconds,
+                item.order,
+                item.animation,
+                item.url
+            ].join("-") + "|";
+        }
+
+        return signature;
+    }
+
+    function loadPlaylist() {
+        requestPlaylist(function (data) {
+            var newItems = data.items || [];
+            var newSignature = buildSignature(newItems);
+
+            debug("URL: " + window.location.href +
+                  "\nPlaylist: " + playlistUrl +
+                  "\nEstado: OK - " + newItems.length + " item(s)" +
+                  "\nCambio: " + (newSignature !== lastSignature ? "sí" : "no"));
+
+            if (!newItems.length) {
+                items = [];
+                lastSignature = newSignature;
+                showMessage("Sin publicidad activa");
+                return;
+            }
+
+            if (newSignature !== lastSignature) {
+                var currentId = items[index] ? items[index].id : null;
+                var currentUrl = items[index] ? items[index].url : null;
+                var newIndex = -1;
+
+                if (currentId !== null) {
+                    for (var i = 0; i < newItems.length; i++) {
+                        if (newItems[i].id === currentId) {
+                            newIndex = i;
+                            break;
+                        }
+                    }
+                }
+
+                if (newIndex < 0 && currentUrl !== null) {
+                    for (var j = 0; j < newItems.length; j++) {
+                        if (newItems[j].url === currentUrl) {
+                            newIndex = j;
+                            break;
+                        }
+                    }
+                }
+
+                var shouldRestart =
+                    !isPlaying ||
+                    newIndex < 0 ||
+                    !items[index] ||
+                    items[index].updated_at !== newItems[newIndex].updated_at ||
+                    items[index].url !== newItems[newIndex].url;
+
+                items = newItems;
+                index = newIndex >= 0 ? newIndex : 0;
+                lastSignature = newSignature;
+
+                if (shouldRestart) {
+                    showItem();
+                }
+                return;
+            }
+
+            if (!isPlaying) {
+                items = newItems;
+                index = 0;
+                showItem();
+            }
+        }, function (error) {
+            debug("URL: " + window.location.href +
+                  "\nPlaylist: " + playlistUrl +
+                  "\nEstado: ERROR - " + error);
+            showMessage("Error de conexión: " + error);
+        });
+    }
+
+    function showMessage(text) {
+        clearTimeout(timer);
+        if (watchDog) {
+            clearInterval(watchDog);
+            watchDog = null;
+        }
+        isPlaying = false;
+
+        var stage = document.getElementById("stage");
+        var message = document.createElement("div");
+
+        message.id = "message";
+        message.textContent = text;
+
+        stage.innerHTML = "";
+        stage.appendChild(message);
+    }
+
+    function getAnimationClass(animation) {
+        var animations = {
+            "none": "anim-none",
+            "fade": "anim-fade",
+            "zoom": "anim-zoom",
+            "slide_right": "anim-slide-right",
+            "slide_left": "anim-slide-left",
+            "slide_up": "anim-slide-up"
+        };
+
+        return animations[animation] || "anim-fade";
+    }
+
+    function showItem() {
+        clearTimeout(timer);
+
+        if (!items.length) {
+            showMessage("Sin publicidad activa");
+            return;
+        }
+
+        isPlaying = true;
+
+        var item = items[index];
+        var stage = document.getElementById("stage");
+        var animationClass = getAnimationClass(item.animation);
+        var itemKey = item.id + "|" + item.updated_at + "|" + index;
+        var advanced = false;
+        var watchDog = null;
+
+        function advance(reason) {
+            if (advanced) {
+                return;
+            }
+
+            var currentKey = items[index] ? (items[index].id + "|" + items[index].updated_at + "|" + index) : "";
+            if (itemKey !== currentKey) {
+                return;
+            }
+
+            advanced = true;
+            clearTimeout(timer);
+            if (watchDog) {
+                clearInterval(watchDog);
+            }
+            debug("Avanzando desde " + (item.title || "") + ": " + (reason || "fin"));
+            nextItem();
+        }
+
+        debug("Reproduciendo " + (index + 1) + "/" + items.length +
+              " - " + (item.title || "") +
+              "\nArchivo: " + item.url +
+              "\nTipo: " + item.type +
+              "\nDuración cfg: " + (item.duration_seconds || 0) + "s");
+
+        stage.innerHTML = "";
+
+        if (item.type === "video") {
+            var video = document.createElement("video");
+            var lastTime = -1;
+            var stagnantTicks = 0;
+            var started = false;
+            var fallbackMs = Math.max(item.duration_seconds || 180, 30) * 1000;
+
+            video.className = animationClass;
+            video.autoplay = true;
+            video.muted = true;
+            video.defaultMuted = true;
+            video.loop = false;
+            video.preload = "auto";
+            video.setAttribute("autoplay", "");
+            video.setAttribute("muted", "");
+            video.setAttribute("playsinline", "");
+            video.setAttribute("webkit-playsinline", "");
+            video.setAttribute("preload", "auto");
+            video.src = item.url;
+
+            video.onloadedmetadata = function () {
+                if (video.duration && isFinite(video.duration) && video.duration > 0) {
+                    // Fallback al doble de la duración real + margen; evita cortar
+                    // antes de que termine y también evita quedar negro si falla.
+                    fallbackMs = Math.max(Math.ceil((video.duration + 8) * 1000), fallbackMs);
+                    clearTimeout(timer);
+                    timer = setTimeout(function () {
+                        advance("fallback duración real");
+                    }, fallbackMs);
+                }
+            };
+
+            video.onplaying = function () {
+                started = true;
+                stagnantTicks = 0;
+            };
+
+            video.onwaiting = function () {
+                debug("Video esperando datos: " + (item.title || ""));
+            };
+
+            video.onstalled = function () {
+                debug("Video stalled: " + (item.title || ""));
+            };
+
+            video.onended = function () {
+                advance("ended");
+            };
+
+            video.onerror = function () {
+                advance("error de video");
+            };
+
+            stage.appendChild(video);
+
+            try {
+                video.load();
+            } catch (error) {}
+
+            try {
+                var playResult = video.play();
+                if (playResult && playResult.catch) {
+                    playResult.catch(function () {
+                        debug("Autoplay bloqueado o falló; se reintentará: " + (item.title || ""));
+                    });
+                }
+            } catch (error) {}
+
+            timer = setTimeout(function () {
+                advance("fallback configurado");
+            }, fallbackMs);
+
+            watchDog = setInterval(function () {
+                if (advanced) {
+                    return;
+                }
+
+                var ct = video.currentTime || 0;
+
+                if (!started && !video.paused && ct > 0) {
+                    started = true;
+                }
+
+                if (started) {
+                    if (Math.abs(ct - lastTime) < 0.05 && !video.paused && !video.ended) {
+                        stagnantTicks += 1;
+                    } else {
+                        stagnantTicks = 0;
+                    }
+
+                    // Si se queda congelado/negro sin progreso por bastante tiempo,
+                    // avanzamos para no clavar la pantalla.
+                    if (stagnantTicks >= 12) {
+                        advance("sin progreso");
+                        return;
+                    }
+
+                    if (video.ended) {
+                        advance("ended watchdog");
+                        return;
+                    }
+                } else {
+                    stagnantTicks += 1;
+                    if (stagnantTicks === 8) {
+                        try { video.play(); } catch (e) {}
+                    }
+                    if (stagnantTicks >= 20) {
+                        advance("no inició");
+                        return;
+                    }
+                }
+
+                lastTime = ct;
+            }, 1000);
+
+        } else {
+            var img = document.createElement("img");
+
+            img.className = animationClass;
+            img.alt = item.title || "Publicidad";
+            img.src = item.url;
+
+            img.onerror = function () {
+                advance("error de imagen");
+            };
+
+            stage.appendChild(img);
+
+            timer = setTimeout(function () {
+                advance("duración imagen");
+            }, Math.max(item.duration_seconds || 10, 3) * 1000);
+        }
+    }
+
+    function nextItem() {
+        if (!items.length) {
+            showMessage("Sin publicidad activa");
+            return;
+        }
+
+        index = (index + 1) % items.length;
+        showItem();
+    }
+
+    checkVersion();
+    setInterval(checkVersion, 15000);
+
+    loadPlaylist();
+    setInterval(loadPlaylist, 60000);
+})();
+</script>
+
+</body>
+</html>

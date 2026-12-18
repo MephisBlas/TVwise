@@ -1,0 +1,58 @@
+{% extends "registration/auth_base.html" %}
+
+{% block title %}Ingresar · TVwise{% endblock %}
+
+{% block auth_content %}
+    <span class="eyebrow">Panel de administración</span>
+    <h1>Bienvenido de nuevo</h1>
+    <p class="lead">Ingresa con tu usuario y contraseña para gestionar las pantallas.</p>
+
+    {% if form.errors %}
+        <div class="alert" role="alert">
+            <strong>No pudimos iniciar sesión</strong>
+            Revisa el usuario y la contraseña e intenta de nuevo.
+        </div>
+    {% endif %}
+
+    <form method="post" class="auth-form">
+        {% csrf_token %}
+
+        {{ form.non_field_errors }}
+
+        <div class="field">
+            <label for="{{ form.username.id_for_label }}">Usuario</label>
+            <div class="input-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4"></circle>
+                    <path d="M4 21a8 8 0 0 1 16 0"></path>
+                </svg>
+                {{ form.username }}
+            </div>
+            {{ form.username.errors }}
+        </div>
+
+        <div class="field">
+            <label for="{{ form.password.id_for_label }}">Contraseña</label>
+            <div class="input-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="10" width="16" height="11" rx="2.5"></rect>
+                    <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+                    <circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none"></circle>
+                </svg>
+                {{ form.password }}
+            </div>
+            {{ form.password.errors }}
+        </div>
+
+        <input type="hidden" name="next" value="{{ next }}">
+
+        <button class="submit" type="submit">
+            Ingresar
+            <span aria-hidden="true">&rarr;</span>
+        </button>
+    </form>
+
+    <p class="auth-help">
+        ¿Olvidaste tu contraseña? Un administrador puede restablecerla desde el servidor.
+    </p>
+{% endblock %}

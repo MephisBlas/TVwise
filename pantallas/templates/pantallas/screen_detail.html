@@ -1,0 +1,280 @@
+{% extends "pantallas/base.html" %}
+
+{% block content %}
+
+<div class="page-header">
+    <div>
+        <div class="actions" style="margin-bottom:12px;">
+            <a class="btn small secondary" href="{% url 'pantallas:dashboard' %}">← Volver al panel</a>
+        </div>
+        <h2 class="page-title">{{ screen.name }}</h2>
+        <p class="page-subtitle">Administra el contenido que se reproduce en esta pantalla.</p>
+    </div>
+    <div class="actions">
+        <a class="btn secondary" href="{% url 'pantallas:screen_edit' screen.id %}">Editar pantalla</a>
+        <a class="btn" href="{% url 'pantallas:media_create_for_screen' screen.id %}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            Subir contenido
+        </a>
+    </div>
+</div>
+
+<section class="card" style="margin-bottom:24px;">
+    <div class="screen-header">
+        <div>
+            <div class="detail-list">
+                <div class="detail-item">
+                    <span class="detail-label">Categoría</span>
+                    <strong>{% if screen.category %}{{ screen.category.name }}{% else %}Sin categoría{% endif %}</strong>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-label">Código visor</span>
+                    <strong>{{ screen.code }}</strong>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-label">Ubicación</span>
+                    <strong>{{ screen.location_detail|default:"Sin detalle" }}</strong>
+                </div>
+                <div class="detail-item">
+                    <span class="detail-label">Posición</span>
+                    <strong>{{ screen.position }}</strong>
+                </div>
+            </div>
+
+            <div class="actions" style="margin-bottom:16px;">
+                {% if screen.active %}
+                    <span class="status on">Pantalla activa</span>
+                {% else %}
+                    <span class="status off">Pantalla inactiva</span>
+                {% endif %}
+            </div>
+
+            <div class="actions">
+                <a class="btn small dark" href="{% url 'pantallas:tv_screen' screen.code %}" target="_blank">Abrir visor TV</a>
+                <button class="btn small secondary" type="button" onclick="copyTvUrl()">Copiar enlace</button>
+            </div>
+            <p id="copyFeedback" class="muted" style="margin-top:10px; display:none; color:var(--success); font-weight:600;">Enlace copiado.</p>
+
+            <form method="post" action="{% url 'pantallas:screen_delete' screen.id %}" style="margin-top:20px; padding-top:20px; border-top:1px solid var(--line);" onsubmit="return confirm('¿Eliminar esta pantalla? También se eliminarán publicidades que solo estén asignadas a esta pantalla.');">
+                {% csrf_token %}
+                <button class="btn small danger" type="submit">Eliminar pantalla</button>
+            </form>
+        </div>
+
+        <div class="screen-preview-box">
+            <div class="screen-preview-display live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}">
+                <span>TV</span>
+            </div>
+            <p class="screen-preview-caption">Vista previa del contenido activo</p>
+        </div>
+    </div>
+</section>
+
+<div class="folder-layout">
+    <section class="card folder-card">
+        <div class="folder-title">
+            <h2>Fotos <span class="folder-count">{{ photos|length }}</span></h2>
+        </div>
+
+        {% if photos %}
+            <div class="media-grid">
+                {% for item in photos %}
+                    <article class="media-card">
+                        <div class="media-thumb">
+                            <img src="{{ item.file.url }}" alt="{{ item.title }}" loading="lazy">
+                        </div>
+
+                        <div class="media-body">
+                            <h3>{{ item.title }}</h3>
+                            <div class="media-meta">
+                                <p class="media-info">{{ item.duration_seconds }}s</p>
+                                <p class="media-info">Orden {{ item.order }}</p>
+                            </div>
+
+                            {% if item.active %}
+                                <span class="status on">Activa</span>
+                            {% else %}
+                                <span class="status off">Inactiva</span>
+                            {% endif %}
+
+                            <div class="mini-actions">
+                                <button class="btn small secondary" type="button" onclick="openMediaPreview('foto', '{{ item.title|escapejs }}', '{{ item.file.url }}')">Ver</button>
+                                <form method="post" action="{% url 'pantallas:media_toggle' item.id %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="screen_pk" value="{{ screen.id }}">
+                                    <button class="btn small secondary" type="submit">{% if item.active %}Desactivar{% else %}Activar{% endif %}</button>
+                                </form>
+                                <form method="post" action="{% url 'pantallas:media_delete' item.id %}" onsubmit="return confirm('¿Eliminar esta foto?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="screen_pk" value="{{ screen.id }}">
+                                    <button class="btn small danger" type="submit">Eliminar</button>
+                                </form>
+                            </div>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-folder">
+                <div class="empty-icon">▣</div>
+                <h3>Sin fotos</h3>
+                <p>Sube una imagen para mostrarla en esta pantalla.</p>
+            </div>
+        {% endif %}
+    </section>
+
+    <section class="card folder-card">
+        <div class="folder-title">
+            <h2>Videos <span class="folder-count">{{ videos|length }}</span></h2>
+        </div>
+
+        {% if videos %}
+            <div class="media-grid">
+                {% for item in videos %}
+                    <article class="media-card">
+                        <div class="media-thumb">
+                            <video muted preload="metadata">
+                                <source src="{{ item.file.url }}">
+                            </video>
+                        </div>
+
+                        <div class="media-body">
+                            <h3>{{ item.title }}</h3>
+                            <div class="media-meta">
+                                <p class="media-info">{{ item.duration_seconds }}s máx.</p>
+                                <p class="media-info">Orden {{ item.order }}</p>
+                            </div>
+
+                            {% if item.active %}
+                                <span class="status on">Activo</span>
+                            {% else %}
+                                <span class="status off">Inactivo</span>
+                            {% endif %}
+
+                            <div class="mini-actions">
+                                <button class="btn small secondary" type="button" onclick="openMediaPreview('video', '{{ item.title|escapejs }}', '{{ item.file.url }}')">Ver</button>
+                                <form method="post" action="{% url 'pantallas:media_toggle' item.id %}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="screen_pk" value="{{ screen.id }}">
+                                    <button class="btn small secondary" type="submit">{% if item.active %}Desactivar{% else %}Activar{% endif %}</button>
+                                </form>
+                                <form method="post" action="{% url 'pantallas:media_delete' item.id %}" onsubmit="return confirm('¿Eliminar este video?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="screen_pk" value="{{ screen.id }}">
+                                    <button class="btn small danger" type="submit">Eliminar</button>
+                                </form>
+                            </div>
+                        </div>
+                    </article>
+                {% endfor %}
+            </div>
+        {% else %}
+            <div class="empty-folder">
+                <div class="empty-icon">▶</div>
+                <h3>Sin videos</h3>
+                <p>Sube un MP4 H.264 1080p para mejor compatibilidad con TV.</p>
+            </div>
+        {% endif %}
+    </section>
+</div>
+
+<div id="mediaModal" class="media-modal" aria-hidden="true">
+    <div class="media-modal-box" role="dialog" aria-modal="true" aria-labelledby="mediaModalTitle">
+        <div class="media-modal-header">
+            <h3 id="mediaModalTitle">Vista previa</h3>
+            <button class="preview-close" type="button" onclick="closeMediaPreview()">Cerrar</button>
+        </div>
+        <div id="mediaModalContent" class="media-modal-content"></div>
+    </div>
+</div>
+
+<script>
+    function copyTvUrl() {
+        var url = window.location.origin + "{% url 'pantallas:tv_screen' screen.code %}";
+        var feedback = document.getElementById("copyFeedback");
+        function show() {
+            feedback.style.display = "block";
+            setTimeout(function () { feedback.style.display = "none"; }, 1800);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(url).then(show).catch(function () { window.prompt("Copia este enlace:", url); });
+        } else {
+            window.prompt("Copia este enlace:", url);
+        }
+    }
+
+    function openMediaPreview(type, title, url) {
+        var modal = document.getElementById("mediaModal");
+        var titleBox = document.getElementById("mediaModalTitle");
+        var content = document.getElementById("mediaModalContent");
+        titleBox.textContent = title;
+        content.innerHTML = "";
+
+        if (type === "video") {
+            var video = document.createElement("video");
+            video.src = url;
+            video.controls = true;
+            video.autoplay = true;
+            video.muted = true;
+            video.setAttribute("playsinline", "");
+            content.appendChild(video);
+            video.play().catch(function () {});
+        } else {
+            var img = document.createElement("img");
+            img.src = url;
+            img.alt = title;
+            content.appendChild(img);
+        }
+
+        modal.classList.add("active");
+        modal.setAttribute("aria-hidden", "false");
+    }
+
+    function closeMediaPreview() {
+        var modal = document.getElementById("mediaModal");
+        var content = document.getElementById("mediaModalContent");
+        content.innerHTML = "";
+        modal.classList.remove("active");
+        modal.setAttribute("aria-hidden", "true");
+    }
+
+    async function startMiniTvPreview(box) {
+        var playlistUrl = box.dataset.playlistUrl;
+        if (!playlistUrl) return;
+        try {
+            var response = await fetch(playlistUrl + "?_=" + Date.now(), { cache: "no-store" });
+            var data = await response.json();
+            var items = data.items || [];
+            if (!items.length) { box.innerHTML = '<span>Sin contenido</span>'; return; }
+            var index = 0;
+            function showNext() {
+                var item = items[index];
+                box.innerHTML = "";
+                if (item.type === "video") {
+                    var video = document.createElement("video");
+                    video.src = item.url; video.muted = true; video.autoplay = true; video.playsInline = true;
+                    video.setAttribute("muted", ""); video.setAttribute("playsinline", "");
+                    box.appendChild(video);
+                    video.play().catch(function () {});
+                    setTimeout(function () { index = (index + 1) % items.length; showNext(); }, Math.max(item.duration_seconds || 8, 5) * 1000);
+                } else {
+                    var img = document.createElement("img");
+                    img.src = item.url; img.alt = item.title || "Publicidad";
+                    box.appendChild(img);
+                    setTimeout(function () { index = (index + 1) % items.length; showNext(); }, Math.max(item.duration_seconds || 5, 3) * 1000);
+                }
+            }
+            showNext();
+        } catch (e) { box.innerHTML = '<span>Sin conexión</span>'; }
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+        document.querySelectorAll(".live-tv-preview").forEach(startMiniTvPreview);
+    });
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape") closeMediaPreview(); });
+    document.getElementById("mediaModal").addEventListener("click", function (event) {
+        if (event.target.id === "mediaModal") closeMediaPreview();
+    });
+</script>
+
+{% endblock %}
