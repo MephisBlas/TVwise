@@ -1,0 +1,99 @@
+{% extends "pantallas/base.html" %}
+{% load tv_icons %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <div class="actions" style="margin-bottom:12px;">
+            <a class="btn small secondary" href="{% url 'pantallas:settings' %}">{% icon "arrow-left" %} Volver a configuración</a>
+        </div>
+        <h2 class="page-title">Usuarios y perfiles</h2>
+        <p class="page-subtitle">Crea cuentas y define quién puede administrar o solo operar pantallas.</p>
+    </div>
+</div>
+
+{% if done %}
+<div class="section-card" style="border-color:#bbf7d0; background:#f0fdf4; margin-bottom:20px;">
+    <strong style="color:#166534; display:inline-flex; align-items:center; gap:8px;">{% icon "circle-check" %} {{ done }}</strong>
+</div>
+{% endif %}
+
+<section class="section-card">
+    <div class="section-head">
+        <div>
+            <h2>Crear usuario</h2>
+            <p>Los operadores pueden gestionar pantallas y contenido, pero no entrar a configuración.</p>
+        </div>
+    </div>
+    <form method="post" action="{% url 'pantallas:user_create' %}">
+        {% csrf_token %}
+        <div class="user-create-grid">
+            <label class="field"><span>Usuario</span><input class="input" type="text" name="username" required placeholder="Ej: operador1"></label>
+            <label class="field"><span>Contraseña</span><input class="input" type="password" name="password" required placeholder="Contraseña temporal"></label>
+            <label class="field"><span>Perfil</span>
+                <select class="input" name="role">
+                    <option value="operator">Operador (solo pantallas)</option>
+                    <option value="admin">Administrador (acceso total)</option>
+                </select>
+            </label>
+            <div class="field" style="display:flex;align-items:flex-end;"><button class="btn" type="submit">Crear usuario</button></div>
+        </div>
+    </form>
+</section>
+
+<section class="section-card">
+    <div class="section-head">
+        <div>
+            <h2>Usuarios existentes</h2>
+            <p>Cambia roles o elimina cuentas que ya no se usen.</p>
+        </div>
+    </div>
+    <div class="users-list">
+        {% for u in users %}
+        <div class="user-row">
+            <div class="user-row-main">
+                <div class="account-avatar">{{ u.username|first|upper }}</div>
+                <div>
+                    <div style="font-weight:700; font-size:15px;">{{ u.username }}{% if u.pk == user.pk %} <span class="muted" style="font-weight:500;">(tú)</span>{% endif %}</div>
+                    <div class="muted" style="font-size:12px;">{% if u.is_staff %}Administrador · acceso total{% else %}Operador · solo pantallas y contenido{% endif %}</div>
+                </div>
+            </div>
+            <div class="user-row-actions">
+                {% if u.pk != user.pk %}
+                <form method="post" action="{% url 'pantallas:user_role_update' u.pk %}" class="role-form">
+                    {% csrf_token %}
+                    <select class="input" name="role" style="min-width:170px;">
+                        <option value="operator" {% if not u.is_staff %}selected{% endif %}>Operador</option>
+                        <option value="admin" {% if u.is_staff %}selected{% endif %}>Administrador</option>
+                    </select>
+                    <button class="btn small secondary" type="submit">Guardar rol</button>
+                </form>
+                <form method="post" action="{% url 'pantallas:user_delete' u.pk %}" style="margin:0;" onsubmit="return confirm('¿Eliminar este usuario?');">
+                    {% csrf_token %}
+                    <button class="btn small danger" type="submit">Eliminar</button>
+                </form>
+                {% else %}
+                <span class="status on">Tu cuenta</span>
+                {% endif %}
+            </div>
+        </div>
+        {% empty %}
+        <div class="empty-state"><p>No hay usuarios.</p></div>
+        {% endfor %}
+    </div>
+</section>
+
+<style>
+.user-create-grid { display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap:12px; }
+.user-create-grid .field { margin:0; }
+.user-create-grid .field span { display:block; font-size:12px; font-weight:700; color:var(--text-soft); margin-bottom:6px; }
+.users-list { display:flex; flex-direction:column; gap:10px; }
+.user-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px; border:1px solid var(--line); border-radius:14px; background:#fbfcfe; }
+.user-row-main { display:flex; align-items:center; gap:12px; min-width:0; }
+.account-avatar { width:40px; height:40px; border-radius:12px; background:linear-gradient(135deg,var(--primary),#f59e0b); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px; flex-shrink:0; }
+.user-row-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end; }
+.role-form { display:flex; gap:8px; align-items:center; margin:0; }
+@media (max-width: 900px) { .user-create-grid { grid-template-columns: 1fr 1fr; } .user-row { flex-direction:column; align-items:stretch; } .user-row-actions { justify-content:stretch; } .role-form { flex:1; } .role-form .input { flex:1; min-width:0 !important; width:100%; } }
+@media (max-width: 560px) { .user-create-grid { grid-template-columns: 1fr; } .role-form { flex-direction:column; align-items:stretch; } .user-row-actions .btn, .user-row-actions form { width:100%; } .user-row-actions .btn { width:100%; } .user-row-main { align-items:flex-start; } }
+</style>
+{% endblock %}

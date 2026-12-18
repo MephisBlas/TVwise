@@ -1,0 +1,15 @@
+[Unit]
+Description=TVwise Gunicorn
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/srv/tvwise/TVwise
+Environment="DJANGO_SETTINGS_MODULE=config.settings"
+ExecStart=/srv/tvwise/TVwise/deploy/gunicorn_start.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

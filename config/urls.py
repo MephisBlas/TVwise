@@ -51,11 +51,19 @@ def _media_serve_range(request, path):
             response["Content-Range"] = f"bytes {start}-{end}/{size}"
             response["Accept-Ranges"] = "bytes"
             response["Content-Length"] = str(length)
+            if "v=" in request.GET:
+                response["Cache-Control"] = "public, max-age=31536000, immutable"
+            else:
+                response["Cache-Control"] = "public, max-age=3600"
             return response
 
     response = FileResponse(open(fullpath, "rb"), content_type=content_type)
     response["Accept-Ranges"] = "bytes"
     response["Content-Length"] = str(size)
+    if "v=" in request.GET:
+        response["Cache-Control"] = "public, max-age=31536000, immutable"
+    else:
+        response["Cache-Control"] = "public, max-age=3600"
     return response
 
 

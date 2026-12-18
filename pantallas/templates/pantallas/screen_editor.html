@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Editor - {{ screen.name }}</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <style>
+    :root { --bg:#1e1f24; --panel:#2a2d34; --panel2:#323640; --line:#404654; --text:#eef2f7; --muted:#aab4c3; --accent:#4da3ff; --accent2:#ff5d73; --video:#5b8def; --audio:#4caf87; --music:#f0b429; --titleTrack:#b388ff; }
+    *{box-sizing:border-box} html,body{margin:0;height:100%;overflow:hidden;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--text)}
+    button,input,select{font:inherit}
+    .app{height:100vh;display:grid;grid-template-rows:10vh 60vh 30vh}
+    .topbar{border-bottom:1px solid var(--line);background:#252831;display:grid;grid-template-rows:1fr 1fr}
+    .menu-row,.tool-row{display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid #353944}
+    .tool-row{border-bottom:0;gap:10px;overflow:auto}
+    .brand{font-weight:800;color:#fff;margin-right:10px}.brand i{color:var(--accent);margin-right:6px}
+    .menu-item{color:#dce5f2;font-size:14px;cursor:pointer;white-space:nowrap}
+    .menu-item:hover{color:#fff}
+    .spacer{flex:1}
+    .btn{background:#3a404c;color:#fff;border:1px solid #4a5260;border-radius:8px;padding:7px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;font-size:13px}
+    .btn:hover{background:#454c59}.btn.primary{background:var(--accent);border-color:var(--accent);color:#08111f;font-weight:700}
+    .btn.icon{padding:7px 10px}
+    .main{display:grid;grid-template-columns:20% 45% 35%;min-height:0}
+    .panel{border-right:1px solid var(--line);min-width:0;min-height:0;background:var(--panel)}
+    .panel:last-child{border-right:0}
+    .panel-head{padding:12px 14px;border-bottom:1px solid var(--line);font-weight:700;font-size:14px;background:#2f3440}
+    .resources{padding:10px;overflow:auto}
+    .res-group{margin-bottom:8px;border:1px solid #414858;border-radius:10px;overflow:hidden;background:#303541}
+    .res-group summary{padding:10px 12px;cursor:pointer;font-weight:600;font-size:13px;list-style:none}
+    .res-group summary::-webkit-details-marker{display:none}
+    .res-items{padding:0 12px 12px;color:var(--muted);font-size:13px}
+    .res-item{padding:7px 0;border-top:1px solid #3d4450}
+    .collections{padding:12px;overflow:auto}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+    .media-card{background:#353a45;border:1px solid #474e5b;border-radius:10px;overflow:hidden;cursor:grab}
+    .media-card:active{cursor:grabbing}
+    .thumb{aspect-ratio:16/9;background:#111;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .thumb img,.thumb video{width:100%;height:100%;object-fit:cover}
+    .meta{padding:8px;font-size:12px}.meta .name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.meta .dur{color:var(--muted);margin-top:2px}
+    .preview-wrap{padding:12px;display:flex;flex-direction:column;gap:10px;height:100%}
+    .player{flex:1;min-height:0;background:#000;border-radius:12px;border:1px solid #444b58;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+    .player img,.player video{max-width:100%;max-height:100%;object-fit:contain}
+    .player .overlay-text{position:absolute;left:50%;bottom:12%;transform:translateX(-50%);background:rgba(0,0,0,.45);padding:8px 14px;border-radius:8px;font-weight:700}
+    .player-controls{display:flex;align-items:center;gap:8px;justify-content:center;padding:8px;background:#303541;border:1px solid #444b58;border-radius:10px}
+    .time{font-size:12px;color:var(--muted);min-width:90px;text-align:center}
+    .timeline{border-top:1px solid var(--line);background:#252932;display:grid;grid-template-rows:auto 1fr;min-height:0}
+    .timeline-top{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line)}
+    .timeline-body{overflow:auto;position:relative}
+    .tracks{min-width:900px;position:relative}
+    .track{display:grid;grid-template-columns:170px 1fr;min-height:54px;border-bottom:1px solid #394150}
+    .track-label{padding:10px 12px;font-size:13px;font-weight:600;background:#2d323c;border-right:1px solid var(--line);display:flex;align-items:center;gap:8px;position:sticky;left:0;z-index:2}
+    .track-lane{position:relative;padding:8px 10px;background:linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:80px 100%}
+    .clip{position:absolute;top:8px;height:36px;border-radius:8px;padding:8px 10px;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid rgba(255,255,255,.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
+    .clip.video{background:linear-gradient(180deg,#6a97f3,#4f7fe0)}
+    .clip.transition{background:linear-gradient(180deg,#7bc67b,#56a957);top:14px;height:24px;font-size:11px}
+    .clip.audio{background:linear-gradient(180deg,#58c79a,#3f9f79)}
+    .clip.music{background:linear-gradient(180deg,#f2c14e,#d9a61f);color:#2b2100}
+    .clip.title{background:linear-gradient(180deg,#b999ff,#916be6)}
+    .playhead{position:absolute;top:0;bottom:0;left:320px;width:2px;background:var(--accent2);z-index:5;pointer-events:none}
+    .playhead::before{content:"";position:absolute;top:-1px;left:-6px;width:14px;height:14px;background:var(--accent2);clip-path:polygon(0 0,100% 0,100% 70%,50% 100%,0 70%)}
+    .hint{color:var(--muted);font-size:12px;padding:10px 12px}
+    @media (max-width:1100px){.main{grid-template-columns:24% 38% 38%}}
+    @media (max-width:800px){body{overflow:auto}.app{height:auto;min-height:100vh;grid-template-rows:auto auto auto}.topbar{position:sticky;top:0;z-index:10}.main{grid-template-columns:1fr}.panel{border-right:0;border-bottom:1px solid var(--line);min-height:220px}.timeline{min-height:320px}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="menu-row">
+      <div class="brand"><i class="fa-solid fa-clapperboard"></i>TVwise Editor</div>
+      <div class="menu-item">Archivo</div><div class="menu-item">Editar</div><div class="menu-item">Ver</div><div class="menu-item">Exportar Anuncio</div><div class="menu-item">Ayuda</div>
+      <div class="spacer"></div>
+      <a class="btn" href="{% url 'pantallas:screen_detail' screen.id %}"><i class="fa-solid fa-arrow-left"></i> Volver</a>
+      <button class="btn primary" id="publishBtn"><i class="fa-solid fa-upload"></i> Publicar / Descargar</button>
+    </div>
+    <div class="tool-row">
+      <button class="btn" onclick="document.getElementById('filePick').click()"><i class="fa-solid fa-file-import"></i> Importar medios</button>
+      <input id="filePick" type="file" multiple accept="image/*,video/*,audio/*" style="display:none">
+      <button class="btn icon" title="Deshacer"><i class="fa-solid fa-rotate-left"></i></button>
+      <button class="btn icon" title="Rehacer"><i class="fa-solid fa-rotate-right"></i></button>
+      <button class="btn icon" title="Cortar"><i class="fa-solid fa-scissors"></i></button>
+      <button class="btn icon" title="Dividir"><i class="fa-solid fa-table-columns"></i></button>
+      <button class="btn"><i class="fa-solid fa-film"></i> Vista de Guion Gráfico / Línea de Tiempo</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <aside class="panel">
+      <div class="panel-head">Panel de Tareas y Recursos</div>
+      <div class="resources">
+        <details class="res-group" open><summary>1. Subir Archivos</summary><div class="res-items"><div class="res-item">Importar desde dispositivo</div><div class="res-item">Arrastrar y soltar</div></div></details>
+        <details class="res-group"><summary>2. Plantillas de Anuncios</summary><div class="res-items"><div class="res-item">Promo restaurante</div><div class="res-item">Menú del día</div><div class="res-item">Oferta 2x1</div></div></details>
+        <details class="res-group"><summary>3. Efectos Visuales</summary><div class="res-items"><div class="res-item">Fundido suave</div><div class="res-item">Zoom cinematográfico</div><div class="res-item">Deslizamiento</div></div></details>
+        <details class="res-group"><summary>4. Transiciones</summary><div class="res-items"><div class="res-item">Corte</div><div class="res-item">Disolver</div><div class="res-item">Barrido</div></div></details>
+        <details class="res-group"><summary>5. Textos / Call to Action</summary><div class="res-items"><div class="res-item">Título promocional</div><div class="res-item">Precio / Oferta</div><div class="res-item">Logo / Cierre</div></div></details>
+      </div>
+    </aside>
+
+    <section class="panel">
+      <div class="panel-head">Panel de Colecciones - {{ screen.name }}</div>
+      <div class="collections">
+        <div class="grid" id="collectionGrid">
+          {% for item in videos %}
+          <div class="media-card" draggable="true" data-name="{{ item.title|escapejs }}" data-type="video" data-url="{{ item.file.url|escapejs }}" data-duration="{{ item.duration_seconds }}">
+            <div class="thumb"><video src="{{ item.file.url }}" muted preload="metadata"></video></div>
+            <div class="meta"><div class="name">{{ item.title }}</div><div class="dur">Video · {{ item.duration_seconds }}s</div></div>
+          </div>
+          {% endfor %}
+          {% for item in photos %}
+          <div class="media-card" draggable="true" data-name="{{ item.title|escapejs }}" data-type="photo" data-url="{{ item.file.url|escapejs }}" data-duration="{{ item.duration_seconds }}">
+            <div class="thumb"><img src="{{ item.file.url }}" alt="{{ item.title }}"></div>
+            <div class="meta"><div class="name">{{ item.title }}</div><div class="dur">Imagen · {{ item.duration_seconds }}s</div></div>
+          </div>
+          {% endfor %}
+          {% if not items %}
+          <div class="media-card" draggable="true" data-name="Promo Hamburguesa" data-type="video" data-url="" data-duration="12"><div class="thumb"><i class="fa-solid fa-burger fa-2x" style="color:#888"></i></div><div class="meta"><div class="name">Promo Hamburguesa</div><div class="dur">Video · 12s</div></div></div>
+          <div class="media-card" draggable="true" data-name="Bebidas Verano" data-type="video" data-url="" data-duration="8"><div class="thumb"><i class="fa-solid fa-martini-glass-citrus fa-2x" style="color:#888"></i></div><div class="meta"><div class="name">Bebidas Verano</div><div class="dur">Video · 08s</div></div></div>
+          <div class="media-card" draggable="true" data-name="Postre Especial" data-type="video" data-url="" data-duration="10"><div class="thumb"><i class="fa-solid fa-ice-cream fa-2x" style="color:#888"></i></div><div class="meta"><div class="name">Postre Especial</div><div class="dur">Video · 10s</div></div></div>
+          {% endif %}
+        </div>
+        <div class="hint"><i class="fa-solid fa-hand-pointer"></i> Arrastra elementos a la pista de Video en la línea de tiempo.</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">Ventana de Previsualización</div>
+      <div class="preview-wrap">
+        <div class="player" id="player">
+          {% if items %}
+            {% with first=items.0 %}
+              {% if first.file_type == 'video' %}
+                <video id="playerMedia" src="{{ first.file.url }}" muted></video>
+              {% else %}
+                <img id="playerMedia" src="{{ first.file.url }}" alt="">
+              {% endif %}
+            {% endwith %}
+          {% else %}
+            <div id="playerMedia" style="color:#8892a0;text-align:center"><i class="fa-solid fa-display fa-3x"></i><div style="margin-top:10px">Vista previa 16:9</div></div>
+          {% endif %}
+          <div class="overlay-text" id="overlayText">Oferta Especial</div>
+        </div>
+        <div class="player-controls">
+          <button class="btn icon" id="backBtn" title="Retroceder"><i class="fa-solid fa-backward-step"></i></button>
+          <button class="btn icon" id="playBtn" title="Play/Pausa"><i class="fa-solid fa-play"></i></button>
+          <button class="btn icon" id="stopBtn" title="Detener"><i class="fa-solid fa-stop"></i></button>
+          <button class="btn icon" id="fwdBtn" title="Avanzar"><i class="fa-solid fa-forward-step"></i></button>
+          <div class="time" id="timeLabel">00:00 / 00:30</div>
+          <button class="btn icon" id="fsBtn" title="Pantalla completa"><i class="fa-solid fa-expand"></i></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <section class="timeline">
+    <div class="timeline-top">
+      <strong style="font-size:14px">Línea de Tiempo</strong>
+      <span class="muted" style="color:var(--muted);font-size:12px">Zoom</span>
+      <input id="zoomRange" type="range" min="60" max="160" value="80">
+      <button class="btn icon" title="Cortar"><i class="fa-solid fa-scissors"></i></button>
+      <select class="btn" style="padding:7px 10px"><option>Línea de Tiempo</option><option>Guion Gráfico</option></select>
+    </div>
+    <div class="timeline-body">
+      <div class="tracks" id="tracks">
+        <div class="playhead" id="playhead"></div>
+        <div class="track"><div class="track-label"><i class="fa-solid fa-video"></i> Pista de Video</div><div class="track-lane" data-track="video" id="videoLane"></div></div>
+        <div class="track" style="min-height:40px"><div class="track-label"><i class="fa-solid fa-shuffle"></i> Pista de Transición</div><div class="track-lane" data-track="transition" id="transitionLane"></div></div>
+        <div class="track"><div class="track-label"><i class="fa-solid fa-volume-high"></i> Pista de Audio Original</div><div class="track-lane" data-track="audio" id="audioLane"></div></div>
+        <div class="track"><div class="track-label"><i class="fa-solid fa-music"></i> Pista de Audio / Música</div><div class="track-lane" data-track="music" id="musicLane"></div></div>
+        <div class="track"><div class="track-label"><i class="fa-solid fa-font"></i> Pista de Título Superpuesto</div><div class="track-lane" data-track="title" id="titleLane"></div></div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function(){
+  var items = [
+    {% for item in items %}
+    {name:"{{ item.title|escapejs }}",type:"{{ item.file_type }}",url:"{{ item.file.url|escapejs }}",duration:{{ item.duration_seconds|default:8 }} }{% if not forloop.last %},{% endif %}
+    {% endfor %}
+  ];
+  if (!items.length) {
+    items = [
+      {name:"Promo Hamburguesa",type:"video",url:"",duration:12},
+      {name:"Bebidas Verano",type:"video",url:"",duration:8},
+      {name:"Postre Especial",type:"video",url:"",duration:10}
+    ];
+  }
+  var pxPerSec = 80/5; // initial
+  var videoLane = document.getElementById('videoLane');
+  var transitionLane = document.getElementById('transitionLane');
+  var audioLane = document.getElementById('audioLane');
+  var musicLane = document.getElementById('musicLane');
+  var titleLane = document.getElementById('titleLane');
+  var playhead = document.getElementById('playhead');
+  var tracks = document.getElementById('tracks');
+  var zoom = document.getElementById('zoomRange');
+  var playBtn = document.getElementById('playBtn');
+  var timeLabel = document.getElementById('timeLabel');
+  var playing = false, playTimer = null, currentSec = 0, totalSec = 30;
+
+  function makeClip(cls, text, left, width) {
+    var d = document.createElement('div');
+    d.className = 'clip ' + cls;
+    d.style.left = left + 'px';
+    d.style.width = Math.max(60, width) + 'px';
+    d.textContent = text;
+    return d;
+  }
+
+  function renderTimeline() {
+    pxPerSec = (+zoom.value) / 5;
+    [videoLane,transitionLane,audioLane,musicLane,titleLane].forEach(function(l){l.innerHTML=''; l.style.minWidth = Math.max(900, totalSec*pxPerSec + 200) + 'px';});
+    var left = 10;
+    totalSec = 0;
+    items.slice(0,5).forEach(function(it, idx){
+      var dur = Math.max(3, +it.duration || 8);
+      var w = dur * pxPerSec;
+      videoLane.appendChild(makeClip('video', it.name, left, w));
+      audioLane.appendChild(makeClip('audio', 'Audio: ' + it.name, left, w));
+      if (idx < items.length - 1) transitionLane.appendChild(makeClip('transition', 'Disolver', left + w - 25, 50));
+      left += w + 8;
+      totalSec += dur;
+    });
+    musicLane.appendChild(makeClip('music', 'Música de fondo comercial', 10, Math.max(240, totalSec*pxPerSec)));
+    titleLane.appendChild(makeClip('title', 'Oferta Especial / Precio / Logo', 30, Math.max(180, Math.min(360, totalSec*pxPerSec*0.5))));
+    if (totalSec < 1) totalSec = 30;
+    updateTime();
+  }
+
+  function updateTime() {
+    var label = tracks.querySelector('.track-label');
+    var offset = label ? label.offsetWidth : 170;
+    playhead.style.left = (offset + 10 + currentSec * pxPerSec) + 'px';
+    function fmt(s){ s=Math.max(0,Math.floor(s)); var m=Math.floor(s/60), ss=s%60; return (m<10?'0':'')+m+':'+(ss<10?'0':'')+ss; }
+    timeLabel.textContent = fmt(currentSec) + ' / ' + fmt(totalSec);
+  }
+
+  zoom.addEventListener('input', renderTimeline);
+  playBtn.addEventListener('click', function(){
+    playing = !playing;
+    playBtn.innerHTML = playing ? '<i class="fa-solid fa-pause"></i>' : '<i class="fa-solid fa-play"></i>';
+    if (playing) {
+      playTimer = setInterval(function(){ currentSec += 0.2; if (currentSec >= totalSec) { currentSec = 0; } updateTime(); }, 200);
+    } else {
+      clearInterval(playTimer);
+    }
+  });
+  document.getElementById('stopBtn').addEventListener('click', function(){ playing=false; clearInterval(playTimer); playBtn.innerHTML='<i class="fa-solid fa-play"></i>'; currentSec=0; updateTime(); });
+  var pb=document.getElementById('publishBtn'); if(pb) pb.addEventListener('click', function(){ var s=document.getElementById('statusText'); if(s){ s.textContent='Borrador guardado (editor en desarrollo).'; setTimeout(function(){ s.textContent='Listo para editar'; }, 2500); } });
+  document.getElementById('backBtn').addEventListener('click', function(){ currentSec=Math.max(0,currentSec-2); updateTime(); });
+  document.getElementById('fwdBtn').addEventListener('click', function(){ currentSec=Math.min(totalSec,currentSec+2); updateTime(); });
+  document.getElementById('fsBtn').addEventListener('click', function(){ var p=document.getElementById('player'); if(p.requestFullscreen) p.requestFullscreen(); });
+
+  document.querySelectorAll('.media-card').forEach(function(card){
+    card.addEventListener('dragstart', function(e){ e.dataTransfer.setData('text/plain', JSON.stringify({name:card.dataset.name,type:card.dataset.type,url:card.dataset.url,duration:parseInt(card.dataset.duration||'8',10)})); });
+  });
+  document.querySelectorAll('.track-lane').forEach(function(lane){
+    lane.addEventListener('dragover', function(e){ e.preventDefault(); lane.style.backgroundColor='rgba(77,163,255,0.08)'; });
+    lane.addEventListener('dragleave', function(){ lane.style.backgroundColor=''; });
+    lane.addEventListener('drop', function(e){ e.preventDefault(); lane.style.backgroundColor=''; var raw=e.dataTransfer.getData('text/plain'); if(!raw) return; try { var d=JSON.parse(raw); if(lane.dataset.track==='video'){ items.push(d); renderTimeline(); } else if(lane.dataset.track==='title'){ titleLane.appendChild(makeClip('title', d.name, 20 + Math.random()*120, 160)); } else if(lane.dataset.track==='music'){ musicLane.appendChild(makeClip('music', d.name, 20, 180)); } } catch(err){} });
+  });
+  document.getElementById('filePick').addEventListener('change', function(e){ var files=e.target.files||[]; Array.prototype.forEach.call(files,function(f){ items.push({name:f.name,type:f.type.indexOf('image')>-1?'photo':'video',url:'',duration:8}); }); renderTimeline(); });
+
+  renderTimeline();
+})();
+</script>
+</body>
+</html>

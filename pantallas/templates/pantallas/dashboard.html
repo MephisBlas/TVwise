@@ -1,101 +1,93 @@
 {% extends "pantallas/base.html" %}
+{% load tv_icons %}
 
 {% block content %}
+{% csrf_token %}
 
 <div class="page-header">
     <div>
         <h2 class="page-title">Pantallas y contenido</h2>
-        <p class="page-subtitle">Organiza las pantallas por categoría, sube publicidad y controla qué se reproduce en cada TV.</p>
+        <p class="page-subtitle">Organiza tus pantallas por ubicación, arrástralas entre zonas y controla qué se reproduce en cada TV.</p>
     </div>
     <div class="actions">
-        <a class="btn secondary" href="{% url 'pantallas:category_create' %}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            Nueva categoría
-        </a>
-        <a class="btn" href="{% url 'pantallas:screen_create' %}">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-            Nueva pantalla
+        <a class="btn" href="{% url 'pantallas:category_create' %}">
+            {% icon "plus" %}
+            Nueva ubicación
         </a>
     </div>
 </div>
 
 <section class="stats" aria-label="Resumen">
-    <div class="stat">
-        <div class="stat-icon">▣</div>
-        <span class="stat-label">Categorías</span>
-        <strong>{{ stats.categories_count }}</strong>
-    </div>
-    <div class="stat">
-        <div class="stat-icon">◫</div>
-        <span class="stat-label">Pantallas</span>
-        <strong>{{ stats.screens_count }}</strong>
-    </div>
-    <div class="stat">
-        <div class="stat-icon">▣</div>
-        <span class="stat-label">Fotos</span>
-        <strong>{{ stats.photos_count }}</strong>
-    </div>
-    <div class="stat">
-        <div class="stat-icon">▶</div>
-        <span class="stat-label">Videos</span>
-        <strong>{{ stats.videos_count }}</strong>
-    </div>
+    <div class="stat"><div class="stat-icon">{% icon "layout-grid" %}</div><span class="stat-label">Ubicaciones</span><strong>{{ stats.categories_count }}</strong></div>
+    <div class="stat"><div class="stat-icon">{% icon "monitor" %}</div><span class="stat-label">Pantallas</span><strong>{{ stats.screens_count }}</strong></div>
+    <div class="stat"><div class="stat-icon">{% icon "image" %}</div><span class="stat-label">Fotos</span><strong>{{ stats.photos_count }}</strong></div>
+    <div class="stat"><div class="stat-icon">{% icon "video" %}</div><span class="stat-label">Videos</span><strong>{{ stats.videos_count }}</strong></div>
 </section>
 
 <section class="section-card">
     <div class="section-head">
         <div>
-            <h2>Categorías</h2>
-            <p>Agrupa las pantallas por zona del local para gestionarlas más fácilmente.</p>
+            <h2>Ubicaciones</h2>
+            <p>Agrupa las pantallas por zona del local. Puedes arrastrar una pantalla para moverla de ubicación.</p>
         </div>
     </div>
 
     {% if categories %}
-        <div class="grid">
+        <div class="category-stack">
             {% for category in categories %}
-                <article class="category-card">
+                <article class="category-card drop-zone" data-drop-category="{{ category.id }}" data-move-url-template="{% url 'pantallas:screen_move' 0 %}">
                     <div class="category-head">
                         <div>
                             <h3>{{ category.name }}</h3>
                             <div class="category-meta">
-                                <span>Código: <strong>{{ category.code }}</strong></span>
                                 <span>{{ category.screens.count }} pantalla{{ category.screens.count|pluralize }}</span>
                             </div>
                         </div>
-                        {% if category.active %}
-                            <span class="status on">Activa</span>
-                        {% else %}
-                            <span class="status off">Inactiva</span>
-                        {% endif %}
+                        <div class="actions" style="gap:8px;">
+                            {% if category.active %}<span class="status on">Activa</span>{% else %}<span class="status off">Inactiva</span>{% endif %}
+                        </div>
                     </div>
 
-                    <p class="category-description">{{ category.description|default:"Sin descripción." }}</p>
-
-                    <div class="actions">
-                        <a class="btn small secondary" href="{% url 'pantallas:category_edit' category.id %}">Editar categoría</a>
+                    <div class="actions" style="margin-bottom:14px;">
+                        <a class="btn small" href="{% url 'pantallas:screen_create' %}?category={{ category.id }}">+ Nueva pantalla</a>
+                        <a class="btn small" href="{% url 'pantallas:category_wall' category.id %}">{% icon "sparkles" %} Recorrido</a>
+                        <a class="btn small" href="{% url 'pantallas:category_composition' category.id %}">{% icon "monitor" %} Composición</a>
+                        <a class="btn small secondary" href="{% url 'pantallas:category_edit' category.id %}">Editar</a>
+                        <form method="post" action="{% url 'pantallas:category_delete' category.id %}" style="margin:0;" onsubmit="return confirm('¿Eliminar esta ubicación? Las pantallas quedarán sin ubicación.');">
+                            {% csrf_token %}
+                            <button class="btn small danger" type="submit">Eliminar</button>
+                        </form>
                     </div>
 
                     {% if category.screens.all %}
                         <div class="screen-mini-grid">
                             {% for screen in category.screens.all %}
-                                <div class="screen-mini-tile">
-                                    <div class="screen-mini-visual live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}">
+                                <div class="screen-mini-tile" draggable="true" data-screen-id="{{ screen.id }}">
+                                    <div class="screen-mini-visual live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}?t={{ screen.access_token }}">
                                         <span>TV</span>
                                     </div>
-
                                     <div class="screen-mini-name" title="{{ screen.name }}">{{ screen.name }}</div>
-                                    <p class="screen-mini-info">Posición {{ screen.position }}</p>
-
+                                    <p class="screen-mini-info">{% if screen.location_detail %}{{ screen.location_detail }}{% else %}Pantalla{% endif %}</p>
                                     <div class="screen-mini-actions">
                                         <a class="btn small secondary" href="{% url 'pantallas:screen_detail' screen.id %}">Abrir</a>
-                                        <button class="btn small" type="button" onclick="openPreview('{{ screen.name|escapejs }}', '{% url 'pantallas:tv_screen' screen.code %}')">Vista previa</button>
+                                        <button class="btn small" type="button" onclick="openPreview('{{ screen.name|escapejs }}', '{% url 'pantallas:tv_screen' screen.code %}?t={{ screen.access_token|escapejs }}')">Vista previa</button>
+                                    </div>
+                                    <div class="screen-mini-move">
+                                        <select class="move-screen-select" data-screen-id="{{ screen.id }}" aria-label="Mover {{ screen.name }}">
+                                            <option value="">Mover a...</option>
+                                            <option value="none">Sin ubicación</option>
+                                            {% for c in categories %}
+                                            <option value="{{ c.id }}"{% if screen.category_id == c.id %} disabled{% endif %}>{{ c.name }}</option>
+                                            {% endfor %}
+                                        </select>
+                                        <button type="button" class="btn small secondary move-screen-btn" data-screen-id="{{ screen.id }}" data-move-url="{% url 'pantallas:screen_move' screen.id %}">Mover</button>
                                     </div>
                                 </div>
                             {% endfor %}
                         </div>
                     {% else %}
-                        <div class="empty-state" style="margin-top:16px; padding:24px;">
-                            <p>Esta categoría todavía no tiene pantallas.</p>
+                        <div class="empty-state drop-hint" style="margin-top:8px; padding:24px;">
+                            <p>Arrastra una pantalla aquí o crea una nueva.</p>
                         </div>
                     {% endif %}
                 </article>
@@ -103,45 +95,54 @@
         </div>
     {% else %}
         <div class="empty-state">
-            <div class="empty-icon">▣</div>
-            <h3>No hay categorías todavía</h3>
-            <p>Crea una categoría para empezar a organizar tus pantallas.</p>
+            <div class="empty-icon">{% icon "folder-open" %}</div>
+            <h3>No hay ubicaciones todavía</h3>
+            <p>Crea una ubicación para empezar a organizar tus pantallas.</p>
             <div style="margin-top:16px;">
-                <a class="btn" href="{% url 'pantallas:category_create' %}">Crear categoría</a>
+                <a class="btn" href="{% url 'pantallas:category_create' %}">Crear ubicación</a>
             </div>
         </div>
     {% endif %}
 </section>
 
-<section class="section-card">
+<section class="section-card drop-zone" data-drop-category="none" data-move-url-template="{% url 'pantallas:screen_move' 0 %}">
     <div class="section-head">
         <div>
-            <h2>Pantallas sin categoría</h2>
-            <p>Pantallas que todavía no están asignadas a una zona.</p>
+            <h2>Pantallas sin ubicación</h2>
+            <p>Arrastra aquí una pantalla para quitarla de su ubicación.</p>
         </div>
+        <a class="btn small secondary" href="{% url 'pantallas:screen_create' %}">+ Nueva pantalla</a>
     </div>
 
     {% if uncategorized_screens %}
         <div class="screen-mini-grid">
             {% for screen in uncategorized_screens %}
-                <div class="screen-mini-tile">
-                    <div class="screen-mini-visual live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}">
+                <div class="screen-mini-tile" draggable="true" data-screen-id="{{ screen.id }}">
+                    <div class="screen-mini-visual live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}?t={{ screen.access_token }}">
                         <span>TV</span>
                     </div>
-
                     <div class="screen-mini-name" title="{{ screen.name }}">{{ screen.name }}</div>
-                    <p class="screen-mini-info">Sin categoría asignada</p>
-
+                    <p class="screen-mini-info">Sin ubicación</p>
                     <div class="screen-mini-actions">
                         <a class="btn small secondary" href="{% url 'pantallas:screen_detail' screen.id %}">Abrir</a>
-                        <button class="btn small" type="button" onclick="openPreview('{{ screen.name|escapejs }}', '{% url 'pantallas:tv_screen' screen.code %}')">Vista previa</button>
+                        <button class="btn small" type="button" onclick="openPreview('{{ screen.name|escapejs }}', '{% url 'pantallas:tv_screen' screen.code %}?t={{ screen.access_token|escapejs }}')">Vista previa</button>
+                    </div>
+                    <div class="screen-mini-move">
+                        <select class="move-screen-select" data-screen-id="{{ screen.id }}" aria-label="Mover {{ screen.name }}">
+                            <option value="">Mover a...</option>
+                            <option value="none" disabled>Sin ubicación</option>
+                            {% for c in categories %}
+                            <option value="{{ c.id }}">{{ c.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="button" class="btn small secondary move-screen-btn" data-screen-id="{{ screen.id }}" data-move-url="{% url 'pantallas:screen_move' screen.id %}">Mover</button>
                     </div>
                 </div>
             {% endfor %}
         </div>
     {% else %}
         <div class="empty-state">
-            <p>Todas las pantallas están asignadas a una categoría.</p>
+            <p>No hay pantallas sin ubicación. Puedes arrastrar una aquí si quieres sacarla de su zona.</p>
         </div>
     {% endif %}
 </section>
@@ -180,51 +181,63 @@
     async function startMiniTvPreview(box) {
         var playlistUrl = box.dataset.playlistUrl;
         if (!playlistUrl) return;
-
-        try {
-            var response = await fetch(playlistUrl + "?_=" + Date.now(), { cache: "no-store" });
-            var data = await response.json();
-            var items = data.items || [];
-
-            if (!items.length) {
-                box.innerHTML = '<span>Sin contenido</span>';
-                return;
-            }
-
-            var index = 0;
-            function showNext() {
-                var item = items[index];
-                box.innerHTML = "";
-
-                if (item.type === "video") {
-                    var video = document.createElement("video");
-                    video.src = item.url;
-                    video.muted = true;
-                    video.autoplay = true;
-                    video.playsInline = true;
-                    video.setAttribute("muted", "");
-                    video.setAttribute("playsinline", "");
-                    box.appendChild(video);
-                    video.play().catch(function () {});
-                    setTimeout(function () { index = (index + 1) % items.length; showNext(); }, Math.max(item.duration_seconds || 8, 5) * 1000);
-                } else {
-                    var img = document.createElement("img");
-                    img.src = item.url;
-                    img.alt = item.title || "Publicidad";
-                    box.appendChild(img);
-                    setTimeout(function () { index = (index + 1) % items.length; showNext(); }, Math.max(item.duration_seconds || 5, 3) * 1000);
+        var timer = null;
+        var refreshTimer = null;
+        async function loadAndPlay() {
+            if (timer) { clearTimeout(timer); timer = null; }
+            try {
+                var response = await fetch(playlistUrl + (playlistUrl.indexOf('?')>=0?'&':'?') + "_=" + Date.now(), { cache: "no-store" });
+                var data = await response.json();
+                var items = data.items || [];
+                if (!items.length) { box.innerHTML = '<span>Sin contenido</span>'; return; }
+                var index = 0;
+                function showNext() {
+                    if (!items.length) return;
+                    var item = items[index % items.length];
+                    box.innerHTML = "";
+                    if (item.type === "video") {
+                        var video = document.createElement("video");
+                        video.src = item.url; video.muted = true; video.preload = "metadata"; video.playsInline = true;
+                        video.setAttribute("muted", ""); video.setAttribute("playsinline", ""); video.setAttribute("preload","metadata");
+                        box.appendChild(video);
+                        timer = setTimeout(function () { index = (index + 1) % items.length; showNext(); }, Math.max(item.duration_seconds || 8, 5) * 1000);
+                    } else {
+                        var img = document.createElement("img");
+                        img.src = item.url; img.alt = item.title || "Publicidad"; img.loading = "lazy"; img.decoding = "async";
+                        box.appendChild(img);
+                        timer = setTimeout(function () { index = (index + 1) % items.length; showNext(); }, Math.max(item.duration_seconds || 5, 3) * 1000);
+                    }
                 }
-            }
-            showNext();
-        } catch (error) {
-            box.innerHTML = '<span>Sin conexión</span>';
+                showNext();
+            } catch (e) { box.innerHTML = '<span>Sin conexión</span>'; }
         }
+        loadAndPlay();
+        refreshTimer = setInterval(loadAndPlay, 60000);
     }
 
     document.addEventListener("DOMContentLoaded", function () {
-        document.querySelectorAll(".live-tv-preview").forEach(function (box) {
+        var boxes = document.querySelectorAll(".live-tv-preview");
+        function start(box) {
+            if (box.dataset.previewStarted) return;
+            box.dataset.previewStarted = "1";
             startMiniTvPreview(box);
-        });
+        }
+
+        if (!("IntersectionObserver" in window)) {
+            boxes.forEach(start);
+            return;
+        }
+
+        var observer = new IntersectionObserver(function (entries) {
+            entries.forEach(function (entry) {
+                if (entry.isIntersecting) {
+                    start(entry.target);
+                    observer.unobserve(entry.target);
+                }
+            });
+        }, { rootMargin: "120px" });
+
+        boxes.forEach(function (box) { observer.observe(box); });
     });
 
     document.addEventListener("keydown", function (event) {
@@ -234,6 +247,64 @@
     document.getElementById("previewModal").addEventListener("click", function (event) {
         if (event.target.id === "previewModal") closePreview();
     });
+</script>
+
+<script>
+(function(){
+    var csrf = (document.querySelector('input[name=csrfmiddlewaretoken]')||{}).value || '';
+    var dragId = null;
+    function bindDrags(root) {
+        (root || document).querySelectorAll('.screen-mini-tile[draggable="true"]').forEach(function(tile){
+            tile.addEventListener('dragstart', function(e){
+                dragId = tile.dataset.screenId;
+                tile.classList.add('dragging-screen');
+                e.dataTransfer.effectAllowed = 'move';
+                try { e.dataTransfer.setData('text/plain', dragId); } catch(err){}
+            });
+            tile.addEventListener('dragend', function(){ tile.classList.remove('dragging-screen'); dragId = null; });
+        });
+    }
+    function bindDrops() {
+        document.querySelectorAll('[data-drop-category]').forEach(function(zone){
+            zone.addEventListener('dragover', function(e){ e.preventDefault(); zone.classList.add('drop-active'); });
+            zone.addEventListener('dragleave', function(e){ if (!zone.contains(e.relatedTarget)) zone.classList.remove('drop-active'); });
+            zone.addEventListener('drop', function(e){
+                e.preventDefault(); zone.classList.remove('drop-active');
+                var id = dragId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '');
+                if (!id) return;
+                var url = zone.dataset.moveUrlTemplate.replace('/0/mover/', '/' + id + '/mover/');
+                var cat = zone.dataset.dropCategory;
+                fetch(url, {
+                    method: 'POST',
+                    headers: {'Content-Type':'application/json','X-CSRFToken':csrf,'X-Requested-With':'XMLHttpRequest'},
+                    body: JSON.stringify({category_id: cat === 'none' ? null : cat})
+                }).then(function(r){ return r.json(); }).then(function(){ window.location.reload(); }).catch(function(){ window.location.reload(); });
+            });
+        });
+    }
+    function bindMoveButtons() {
+        document.querySelectorAll('.move-screen-btn').forEach(function(btn){
+            btn.addEventListener('click', function(){
+                var id = btn.dataset.screenId;
+                var select = document.querySelector('.move-screen-select[data-screen-id="' + id + '"]');
+                if (!select || !select.value) {
+                    if (window.tvAlert) { window.tvAlert('Selecciona una ubicación para mover esta pantalla.', {title: 'Mover pantalla'}); }
+                    else { alert('Selecciona una ubicación.'); }
+                    return;
+                }
+                var url = btn.dataset.moveUrl;
+                var cat = select.value;
+                btn.disabled = true;
+                fetch(url, {
+                    method: 'POST',
+                    headers: {'Content-Type':'application/json','X-CSRFToken':csrf,'X-Requested-With':'XMLHttpRequest'},
+                    body: JSON.stringify({category_id: cat === 'none' ? null : cat})
+                }).then(function(){ window.location.reload(); }).catch(function(){ window.location.reload(); });
+            });
+        });
+    }
+    bindDrags(); bindDrops(); bindMoveButtons();
+})();
 </script>
 
 {% endblock %}

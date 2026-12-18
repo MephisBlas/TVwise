@@ -1,30 +1,67 @@
-from io import BytesIO
 import os
 import uuid
-
-from django.core.exceptions import ValidationError
-from django.core.files.base import ContentFile
 from django.db import models
+from django.conf import settings
 from django.utils.text import slugify
-
-try:
-    from PIL import Image, ImageOps
-except Exception:  # Pillow debería estar instalado; si no, seguimos sin optimizar.
-    Image = None
-    ImageOps = None
+from django.utils import timezone
+from PIL import Image, ImageSequence
 
 
 def media_upload_path(instance, filename):
-    extension = filename.split(".")[-1].lower()
+    extension = filename.split(".")[-1].lower() if "." in filename else "bin"
+    return f"tvwise/media/{uuid.uuid4().hex}.{extension}"
 
-    if instance.file_type == "video":
-        folder = "videos"
-    else:
-        folder = "fotos"
 
-    # Evitar la palabra "publicidad" en la URL: los bloqueadores de anuncios
-    # la detectan y provocan ERR_BLOCKED_BY_CLIENT en las TVs.
-    return f"tvwise/{folder}/{uuid.uuid4().hex}.{extension}"
+def wall_image_upload_path(instance, filename):
+    extension = filename.split(".")[-1].lower() if "." in filename else "bin"
+    return f"tvwise/wall/{uuid.uuid4().hex}.{extension}"
+
+
+def category_bg_upload_path(instance, filename):
+    extension = filename.split(".")[-1].lower() if "." in filename else "bin"
+    return f"tvwise/category_bg/{uuid.uuid4().hex}.{extension}"
+
+
+def composition_asset_upload_path(instance, filename):
+    extension = filename.split(".")[-1].lower() if "." in filename else "bin"
+    return f"tvwise/compositions/{uuid.uuid4().hex}.{extension}"
+
+
+def thumb_upload_path(instance, filename):
+    extension = filename.split(".")[-1].lower() if "." in filename else "bin"
+    return f"tvwise/thumbs/{uuid.uuid4().hex}.{extension}"
+
+
+def apply_background_removal(image_file, tolerance=30):
+    """
+    Elimina el fondo de una imagen basándose en el color de la esquina superior izquierda.
+    tolerance: 0-255, qué tan diferente debe ser un píxel para no considerarse "fondo".
+    """
+    try:
+        image_file.seek(0)
+        img = Image.open(image_file)
+        img = img.convert("RGBA")
+        pixels = img.load()
+        w, h = img.size
+
+        # Color de referencia: esquina superior izquierda
+        bg_color = pixels[0, 0][:3]
+
+        def is_similar(c1, c2, tol):
+            return all(abs(a - b) <= tol for a, b in zip(c1, c2))
+
+        for y in range(h):
+            for x in range(w):
+                r, g, b, a = pixels[x, y]
+                if is_similar((r, g, b), bg_color, tolerance):
+                    pixels[x, y] = (0, 0, 0, 0)
+
+        output = io.BytesIO()
+        img.save(output, format="PNG")
+        output.seek(0)
+        return output
+    except Exception:
+        return image_file
 
 
 class ScreenCategory(models.Model):
@@ -33,6 +70,19 @@ class ScreenCategory(models.Model):
     description = models.TextField("Descripción", blank=True)
     active = models.BooleanField("Activa", default=True)
     created_at = models.DateTimeField("Creada", auto_now_add=True)
+
+    # Sincronización y canvas
+    sync_enabled = models.BooleanField("Sincronizar pantallas", default=False,
+        help_text="Reproduce el mismo contenido al mismo tiempo en las pantallas de esta ubicación.")
+    sync_layout = models.CharField("Modo de sincronización", max_length=20,
+        choices=[("sequence", "Secuencia (pasa por pantallas)"), ("canvas", "Lienzo (canvas continuo)")],
+        default="sequence")
+    canvas_cols = models.PositiveIntegerField("Columnas canvas", default=4)
+    canvas_rows = models.PositiveIntegerField("Filas canvas", default=1)
+
+    # Fondo para pantallas de esta categoría
+    bg_color = models.CharField("Color de fondo", max_length=20, default="#05080f")
+    bg_image = models.ImageField("Imagen de fondo", blank=True, upload_to=category_bg_upload_path)
 
     class Meta:
         verbose_name = "Categoría de pantallas"
@@ -55,6 +105,15 @@ class ScreenCategory(models.Model):
 
     def __str__(self):
         return self.name
+
+    @property
+    def bg_image_url(self):
+        try:
+            return self.bg_image.url
+        except Exception:
+            return ""
+
+    DEFAULT_BG_COLOR = "#05080f"
 
 
 class Screen(models.Model):
@@ -85,37 +144,61 @@ class Screen(models.Model):
 
     active = models.BooleanField("Activa", default=True)
     created_at = models.DateTimeField("Creada", auto_now_add=True)
+    updated_at = models.DateTimeField("Actualizada", auto_now=True)
+
+    access_token = models.CharField("Token de acceso", max_length=64, unique=True, blank=True)
 
     class Meta:
         verbose_name = "Pantalla"
         verbose_name_plural = "Pantallas"
-        ordering = ["category__name", "position", "name"]
+        ordering = ["category", "position", "name"]
 
     def save(self, *args, **kwargs):
         if not self.code:
-            base_code = slugify(self.name) or "pantalla"
-            code = base_code
-            counter = 1
-
+            base = slugify(self.name) or "screen"
+            code = base
+            n = 1
             while Screen.objects.filter(code=code).exclude(pk=self.pk).exists():
-                code = f"{base_code}-{counter}"
-                counter += 1
-
+                code = f"{base}-{n}"
+                n += 1
             self.code = code
 
+        if not self.access_token:
+            self.access_token = self._generate_access_token()
+
         super().save(*args, **kwargs)
+
+    @classmethod
+    def _generate_access_token(cls):
+        import secrets
+        while True:
+            token = secrets.token_urlsafe(32)
+            if not cls.objects.filter(access_token=token).exists():
+                return token
 
     def __str__(self):
         return self.name
 
+    def get_tv_url(self, request=None):
+        base = request.build_absolute_uri("/")[:-1] if request else ""
+        return f"{base}/tv/{self.code}/?t={self.access_token}"
+
 
 class MediaItem(models.Model):
-    PHOTO = "photo"
-    VIDEO = "video"
-
+    FILE_PHOTO = "photo"
+    FILE_VIDEO = "video"
+    PHOTO = FILE_PHOTO
+    VIDEO = FILE_VIDEO
     FILE_TYPE_CHOICES = [
-        (PHOTO, "Foto"),
-        (VIDEO, "Video"),
+        (FILE_PHOTO, "Foto"),
+        (FILE_VIDEO, "Video"),
+    ]
+
+    DISPLAY_CONTAIN = "contain"
+    DISPLAY_COVER = "cover"
+    DISPLAY_MODE_CHOICES = [
+        (DISPLAY_CONTAIN, "Ajustar (se ve completa)"),
+        (DISPLAY_COVER, "Rellenar pantalla (recorta bordes)"),
     ]
 
     ANIMATION_NONE = "none"
@@ -124,61 +207,30 @@ class MediaItem(models.Model):
     ANIMATION_SLIDE_RIGHT = "slide_right"
     ANIMATION_SLIDE_LEFT = "slide_left"
     ANIMATION_SLIDE_UP = "slide_up"
-
     ANIMATION_CHOICES = [
         (ANIMATION_NONE, "Sin animación"),
         (ANIMATION_FADE, "Fundido"),
-        (ANIMATION_ZOOM, "Zoom suave"),
-        (ANIMATION_SLIDE_RIGHT, "Deslizar desde derecha"),
-        (ANIMATION_SLIDE_LEFT, "Deslizar desde izquierda"),
-        (ANIMATION_SLIDE_UP, "Subir desde abajo"),
+        (ANIMATION_ZOOM, "Zoom"),
+        (ANIMATION_SLIDE_RIGHT, "Deslizar →"),
+        (ANIMATION_SLIDE_LEFT, "Deslizar ←"),
+        (ANIMATION_SLIDE_UP, "Deslizar ↑"),
     ]
 
     title = models.CharField("Título", max_length=150)
-
-    file_type = models.CharField(
-        "Tipo de archivo",
-        max_length=20,
-        choices=FILE_TYPE_CHOICES,
-        default=PHOTO
-    )
-
-    file = models.FileField(
-        "Archivo",
-        upload_to=media_upload_path
-    )
-
-    animation = models.CharField(
-        "Animación",
-        max_length=30,
-        choices=ANIMATION_CHOICES,
-        default=ANIMATION_FADE,
-        help_text="Animación usada cuando esta publicidad aparece en pantalla."
-    )
-
-    screens = models.ManyToManyField(
-        Screen,
-        related_name="media_items",
-        verbose_name="Pantallas"
-    )
-
+    file = models.FileField("Archivo", upload_to="tvwise/media/")
+    file_type = models.CharField("Tipo", max_length=10, choices=FILE_TYPE_CHOICES, default=FILE_PHOTO)
+    screens = models.ManyToManyField(Screen, related_name="media_items", blank=True, verbose_name="Pantallas asignadas")
     active = models.BooleanField("Activo", default=True)
-
-    duration_seconds = models.PositiveIntegerField(
-        "Duración en segundos",
-        default=10,
-        help_text="Para fotos define cuánto tiempo se muestran. Para videos se usa como respaldo si el navegador no reporta duración."
-    )
-
+    duration_seconds = models.PositiveIntegerField("Duración (segundos)", default=10)
     order = models.PositiveIntegerField("Orden", default=0)
+
+    animation = models.CharField("Animación", max_length=20, choices=ANIMATION_CHOICES, default=ANIMATION_NONE)
+    animation_duration_ms = models.PositiveIntegerField("Duración animación (ms)", default=800)
+    display_mode = models.CharField("Visualización", max_length=10, choices=DISPLAY_MODE_CHOICES, default=DISPLAY_CONTAIN)
+    bg_color = models.CharField("Color de fondo", max_length=9, default="#000000", blank=True)
+    thumbnail = models.ImageField("Miniatura", upload_to="tvwise/thumbs/", blank=True, null=True)
     created_at = models.DateTimeField("Creado", auto_now_add=True)
     updated_at = models.DateTimeField("Actualizado", auto_now=True)
-
-    IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-    VIDEO_EXTENSIONS = {".mp4", ".webm"}
-    MAX_IMAGE_SIZE = 10 * 1024 * 1024
-    MAX_VIDEO_SIZE = 250 * 1024 * 1024
-    MAX_IMAGE_DIMENSION = 1920
 
     class Meta:
         verbose_name = "Publicidad"
@@ -189,138 +241,345 @@ class MediaItem(models.Model):
         return self.title
 
     @property
-    def is_photo(self):
-        return self.file_type == self.PHOTO
+    def file_url(self):
+        try:
+            return self.file.url
+        except Exception:
+            return ""
 
     @property
-    def is_video(self):
-        return self.file_type == self.VIDEO
+    def thumb_url(self):
+        try:
+            return self.thumbnail.url if self.thumbnail else self.file_url
+        except Exception:
+            return self.file_url
+
+
+class WallPass(models.Model):
+    KIND_TEXT = "text"
+    KIND_IMAGE = "image"
+    KIND_CHOICES = [
+        (KIND_TEXT, "Frase"),
+        (KIND_IMAGE, "Imagen"),
+    ]
+
+    STYLE_TRAIN = "train"
+    STYLE_RIBBON = "ribbon"
+    STYLE_FLASH = "flash"
+    STYLE_IMPACT = "impact"
+    STYLE_RELAY = "relay"
+    STYLE_WAVE = "wave"
+    STYLE_EXPLOSION = "explosion"
+    STYLE_CONFETTI = "confetti"
+    STYLE_NEON = "neon"
+    STYLE_BOUNCE = "bounce"
+    STYLE_CHOICES = [
+        (STYLE_TRAIN, "Tren / Auto"),
+        (STYLE_RIBBON, "Cinta premium"),
+        (STYLE_FLASH, "Destello + mensaje"),
+        (STYLE_IMPACT, "Impacto"),
+        (STYLE_RELAY, "Relevo entre pantallas"),
+        (STYLE_WAVE, "Ola suave"),
+        (STYLE_EXPLOSION, "Explosión de colores"),
+        (STYLE_CONFETTI, "Confeti festivo"),
+        (STYLE_NEON, "Neón brillante"),
+        (STYLE_BOUNCE, "Rebote divertido"),
+    ]
+
+    LANE_TOP = "top"
+    LANE_UPPER = "upper"
+    LANE_CENTER = "center"
+    LANE_LOWER = "lower"
+    LANE_BOTTOM = "bottom"
+    LANE_CHOICES = [
+        (LANE_TOP, "Orilla superior"),
+        (LANE_UPPER, "Arriba"),
+        (LANE_CENTER, "Centro"),
+        (LANE_LOWER, "Abajo"),
+        (LANE_BOTTOM, "Orilla inferior"),
+    ]
+
+    SPEED_SLOW = "slow"
+    SPEED_NORMAL = "normal"
+    SPEED_FAST = "fast"
+    SPEED_CHOICES = [
+        (SPEED_SLOW, "Lento"),
+        (SPEED_NORMAL, "Normal"),
+        (SPEED_FAST, "Rápido"),
+    ]
+
+    SPEED_DURATION_MS = {
+        SPEED_SLOW: 18000,
+        SPEED_NORMAL: 13000,
+        SPEED_FAST: 9000,
+    }
+
+    TIMING_END = "end"
+    TIMING_START = "start"
+    TIMING_ALWAYS = "always"
+    TIMING_CHOICES = [
+        (TIMING_END, "Al final del bucle"),
+        (TIMING_START, "Al inicio del bucle"),
+        (TIMING_ALWAYS, "Siempre (encima del contenido)"),
+    ]
+
+    DIRECTION_LTR = "ltr"
+    DIRECTION_RTL = "rtl"
+    DIRECTION_CHOICES = [
+        (DIRECTION_LTR, "TV 1 a la última TV (izquierda a derecha)"),
+        (DIRECTION_RTL, "Última TV a TV 1 (derecha a izquierda)"),
+    ]
+
+    IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+    MAX_IMAGE_SIZE = 10 * 1024 * 1024
+    MAX_IMAGE_WIDTH = 1600
+
+    category = models.ForeignKey(
+        ScreenCategory,
+        on_delete=models.CASCADE,
+        related_name="wall_passes",
+        verbose_name="Ubicación",
+    )
+    active = models.BooleanField("Activo", default=True)
+    kind = models.CharField("Tipo", max_length=10, choices=KIND_CHOICES, default=KIND_TEXT)
+    text = models.CharField("Frase", max_length=200, blank=True)
+    image = models.ImageField("Imagen", upload_to=wall_image_upload_path, blank=True)
+    style = models.CharField("Estilo", max_length=10, choices=STYLE_CHOICES, default=STYLE_TRAIN)
+    speed = models.CharField("Velocidad", max_length=10, choices=SPEED_CHOICES, default=SPEED_NORMAL)
+    speed_ms = models.PositiveIntegerField(
+        "Duración de la pasada (ms)",
+        default=0,
+        help_text="Duración total del recorrido en milisegundos. 0 usa la velocidad predefinida.",
+    )
+    interval_seconds = models.PositiveIntegerField(
+        default=0,
+        help_text="Solo para el modo Siempre: 0 = bucle continuo; otro valor = pausa entre pasadas.",
+        verbose_name="Mostrar cada (segundos)",
+    )
+    order = models.PositiveIntegerField(default=0, verbose_name="Orden")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    direction = models.CharField("Dirección", max_length=10, choices=DIRECTION_CHOICES, default=DIRECTION_LTR)
+    timing = models.CharField("Cuándo aparece", max_length=10, choices=TIMING_CHOICES, default=TIMING_END)
+    lane = models.CharField(
+        "Posición vertical",
+        max_length=10,
+        choices=LANE_CHOICES,
+        default=LANE_CENTER,
+        help_text="Dónde cruza el mensaje dentro de la TV: centro, arriba, abajo o las orillas.",
+    )
+
+    effect_enabled = models.BooleanField(default=True, help_text="Activa/desactiva partículas (confeti/polvo) para estilos con efecto.", verbose_name="Activar efecto visual")
+    effect_colors = models.CharField("Colores del efecto", max_length=200, blank=True, default="", help_text="Colores HEX separados por coma. Vacío = paleta automática.")
+    effect_intensity = models.PositiveSmallIntegerField(default=70, help_text="0 a 100. Controla cantidad y brillo de partículas/brillos.", verbose_name="Intensidad del efecto")
+    text_color = models.CharField("Color de frase", max_length=20, blank=True, default="", help_text="Color opcional para la frase. Vacío = automático según estilo.")
+    text_container = models.BooleanField(default=False, help_text="Muestra un recuadro detrás de la frase.", verbose_name="Mostrar contenedor en frase")
+    container_bg_color = models.CharField("Color del contenedor", max_length=20, blank=True, default="", help_text="Color de fondo del contenedor. Vacío = automático.")
+    container_border_color = models.CharField("Color del borde del contenedor", max_length=20, blank=True, default="", help_text="Color del borde del contenedor. Vacío = automático.")
+
+    class Meta:
+        verbose_name = "Recorrido"
+        verbose_name_plural = "Recorridos"
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} - {self.category.name}"
 
     def clean(self):
-        super().clean()
+        from django.core.exceptions import ValidationError
+        if self.kind == self.KIND_IMAGE and not self.image:
+            raise ValidationError({"image": "Selecciona una imagen para el recorrido."})
 
-        if not self.file:
-            return
+    @classmethod
+    def speed_choice_for_ms(cls, ms):
+        if ms <= 0:
+            return cls.SPEED_NORMAL
+        diffs = {k: abs(v - ms) for k, v in cls.SPEED_DURATION_MS.items()}
+        return min(diffs, key=diffs.get)
 
-        file_obj = self.file
-        name = getattr(file_obj, "name", "") or ""
-        ext = os.path.splitext(name)[1].lower()
-        content_type = (getattr(file_obj, "content_type", "") or "").lower()
-        size = getattr(file_obj, "size", None)
-        # Al editar sin reemplazar archivo, file puede ser un FieldFile sin .size confiable.
-        if size is None:
-            try:
-                size = file_obj.size
-            except Exception:
-                size = None
+    @property
+    def duration_ms(self):
+        if self.speed_ms:
+            return self.speed_ms
+        return self.SPEED_DURATION_MS.get(self.speed, self.SPEED_DURATION_MS[self.SPEED_NORMAL])
 
-        is_image = ext in self.IMAGE_EXTENSIONS or content_type.startswith("image/")
-        is_video = ext in self.VIDEO_EXTENSIONS or content_type.startswith("video/")
+    @property
+    def speed_label(self):
+        if self.speed_ms:
+            return f"{self.speed_ms / 1000:.1f} s"
+        return self.get_speed_display()
 
-        if not is_image and not is_video:
-            raise ValidationError({
-                "file": "Formato no compatible. Usa JPG/PNG/WEBP/GIF o MP4/WEBM (recomendado MP4 H.264 1080p)."
-            })
-
-        if is_image:
-            self.file_type = self.PHOTO
-            if size and size > self.MAX_IMAGE_SIZE:
-                raise ValidationError({
-                    "file": "La imagen supera el tamaño máximo permitido (10 MB)."
-                })
-        elif is_video:
-            self.file_type = self.VIDEO
-            if ext not in self.VIDEO_EXTENSIONS:
-                raise ValidationError({
-                    "file": "Para video, usa MP4 (H.264) o WEBM. Recomendado: MP4 H.264 1080p."
-                })
-            if size and size > self.MAX_VIDEO_SIZE:
-                raise ValidationError({
-                    "file": "El video supera el tamaño máximo permitido (250 MB)."
-                })
-
-    def _optimize_image(self):
-        if not self.file or self.file_type != self.PHOTO or not Image:
-            return
-
-        file_obj = self.file
-        name = getattr(file_obj, "name", "") or ""
-        ext = os.path.splitext(name)[1].lower()
-        if ext == ".gif":
-            return
-
-        # No re-optimizar archivos ya guardados si no hay archivo nuevo subido.
-        if not hasattr(file_obj, "file") and not getattr(file_obj, "_committed", True) is False:
-            # FieldFile normal ya comiteado: solo optimizar si viene de upload.
-            pass
-
-        newly_uploaded = hasattr(file_obj, "file") and not getattr(file_obj, "_committed", True)
-        if not newly_uploaded:
-            return
-
+    @property
+    def image_url(self):
         try:
-            file_obj.seek(0)
-            image = Image.open(file_obj)
-            image.load()
+            return self.image.url
         except Exception:
-            return
+            return ""
 
+
+class WallComposition(models.Model):
+    MODE_SINGLE = "single"
+    MODE_PAIRS = "pairs_12_34"
+    MODE_PANORAMIC = "panoramic_1234"
+    MODE_CHOICES = [
+        (MODE_SINGLE, "Individual por pantalla"),
+        (MODE_PAIRS, "Dos pares (1-2 y 3-4)"),
+        (MODE_PANORAMIC, "Panorámico (1-4)"),
+    ]
+
+    category = models.ForeignKey(ScreenCategory, on_delete=models.CASCADE, related_name="compositions", verbose_name="Ubicación")
+    name = models.CharField("Nombre", max_length=120)
+    mode = models.CharField("Modo", max_length=20, choices=MODE_CHOICES, default=MODE_PANORAMIC)
+    duration_seconds = models.PositiveIntegerField("Duración (s)", default=10)
+    background_color = models.CharField("Color de fondo", max_length=9, default="#000000")
+    background_asset = models.ForeignKey(
+        "CompositionAsset",
+        verbose_name="Imagen de fondo",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="background_compositions",
+    )
+    active = models.BooleanField("Activo", default=True)
+    created_at = models.DateTimeField("Creado", auto_now_add=True)
+    updated_at = models.DateTimeField("Actualizado", auto_now=True)
+
+    class Meta:
+        verbose_name = "Composición de pared"
+        verbose_name_plural = "Composiciones de pared"
+        ordering = ["-updated_at", "-id"]
+
+    def __str__(self):
+        return self.name
+
+
+class CompositionItem(models.Model):
+    SLOT_1 = "screen_1"
+    SLOT_2 = "screen_2"
+    SLOT_3 = "screen_3"
+    SLOT_4 = "screen_4"
+    SLOT_5 = "screen_5"
+    SLOT_PAIR_12 = "pair_12"
+    SLOT_PAIR_34 = "pair_34"
+    SLOT_ALL_1234 = "all_1234"
+    SLOT_CHOICES = [
+        (SLOT_1, "Pantalla 1"),
+        (SLOT_2, "Pantalla 2"),
+        (SLOT_3, "Pantalla 3"),
+        (SLOT_4, "Pantalla 4"),
+        (SLOT_5, "Pantalla 5 (sala)"),
+        (SLOT_PAIR_12, "Par 1-2"),
+        (SLOT_PAIR_34, "Par 3-4"),
+        (SLOT_ALL_1234, "Panorámico 1-4"),
+    ]
+
+    FIT_COVER = "cover"
+    FIT_CONTAIN = "contain"
+    FIT_FILL = "fill"
+    FIT_CHOICES = [
+        (FIT_COVER, "Rellenar"),
+        (FIT_CONTAIN, "Ajustar"),
+        (FIT_FILL, "Estirar"),
+    ]
+
+    ANIM_NONE = "none"
+    ANIM_FADE = "fade"
+    ANIM_ZOOM = "zoom"
+    ANIM_PAN = "pan"
+    ANIM_PULSE = "pulse"
+    ANIM_CHOICES = [
+        (ANIM_NONE, "Sin animación"),
+        (ANIM_FADE, "Fundido de entrada"),
+        (ANIM_ZOOM, "Zoom suave"),
+        (ANIM_PAN, "Desplazamiento"),
+        (ANIM_PULSE, "Latido suave"),
+    ]
+
+    composition = models.ForeignKey(WallComposition, on_delete=models.CASCADE, related_name="items", verbose_name="Composición")
+    asset = models.ForeignKey("CompositionAsset", on_delete=models.SET_NULL, null=True, blank=True, related_name="composition_items")
+    media = models.ForeignKey(MediaItem, on_delete=models.SET_NULL, null=True, blank=True, related_name="composition_items")
+    slot = models.CharField("Slot", max_length=20, choices=SLOT_CHOICES, default=SLOT_ALL_1234)
+    x_pct = models.FloatField("X %", default=0)
+    y_pct = models.FloatField("Y %", default=0)
+    w_pct = models.FloatField("Ancho %", default=100)
+    h_pct = models.FloatField("Alto %", default=100)
+    fit = models.CharField("Ajuste", max_length=10, choices=FIT_CHOICES, default=FIT_COVER)
+    bg_color = models.CharField("Color de fondo de la capa", max_length=9, blank=True, default="")
+    opacity = models.PositiveSmallIntegerField("Opacidad %", default=100)
+    brightness = models.PositiveSmallIntegerField("Brillo %", default=100)
+    contrast = models.PositiveSmallIntegerField("Contraste %", default=100)
+    saturation = models.PositiveSmallIntegerField("Saturación %", default=100)
+    grayscale = models.PositiveSmallIntegerField("Escala de grises %", default=0)
+    blur = models.PositiveSmallIntegerField("Desenfoque px", default=0)
+    animation = models.CharField("Animación", max_length=20, choices=ANIM_CHOICES, default=ANIM_NONE)
+    animation_duration_ms = models.PositiveIntegerField("Duración animación (ms)", default=12000)
+    duration_seconds = models.PositiveIntegerField("Duración (s)", default=10)
+    order = models.PositiveIntegerField("Orden", default=0)
+
+    class Meta:
+        verbose_name = "Item de composición"
+        verbose_name_plural = "Items de composición"
+        ordering = ["order", "id"]
+
+    def __str__(self):
+        return f"{self.composition.name} - {self.get_slot_display()}"
+
+
+class CompositionLiveState(models.Model):
+    TRIGGER_MANUAL = "manual"
+    TRIGGER_AFTER_LOOP = "after_loop"
+    TRIGGER_AFTER_WALL_PASS = "after_wall_pass"
+    TRIGGER_PAIR_SIMULTANEOUS = "pair_simultaneous"
+    TRIGGER_CHOICES = [
+        (TRIGGER_MANUAL, "Manual (duración fija)"),
+        (TRIGGER_AFTER_LOOP, "Después del bucle normal"),
+        (TRIGGER_AFTER_WALL_PASS, "Después del recorrido"),
+        (TRIGGER_PAIR_SIMULTANEOUS, "Par simultáneo (solo modo pares)"),
+    ]
+
+    category = models.OneToOneField(ScreenCategory, on_delete=models.CASCADE, related_name="composition_live")
+    composition = models.ForeignKey(WallComposition, on_delete=models.SET_NULL, null=True, blank=True)
+    mode = models.CharField(max_length=20, blank=True, default="")
+    trigger = models.CharField("Cuándo se lanza", max_length=25, choices=TRIGGER_CHOICES, default=TRIGGER_MANUAL)
+    started_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Estado composición en vivo"
+        verbose_name_plural = "Estados composición en vivo"
+
+    def is_active_now(self):
+        if not self.composition_id or not self.ends_at:
+            return False
+        return self.ends_at > timezone.now()
+
+
+class CompositionAsset(models.Model):
+    FILE_IMAGE = "image"
+    FILE_VIDEO = "video"
+    FILE_TYPE_CHOICES = [(FILE_IMAGE, "Imagen"), (FILE_VIDEO, "Video")]
+
+    category = models.ForeignKey(ScreenCategory, on_delete=models.CASCADE, related_name="composition_assets")
+    title = models.CharField("Título", max_length=150, blank=True)
+    file_type = models.CharField("Tipo", max_length=10, choices=FILE_TYPE_CHOICES, default=FILE_IMAGE)
+    file = models.FileField("Archivo", upload_to=composition_asset_upload_path)
+    width_px = models.PositiveIntegerField("Ancho (px)", default=0)
+    height_px = models.PositiveIntegerField("Alto (px)", default=0)
+    created_at = models.DateTimeField("Creado", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Archivo de composición"
+        verbose_name_plural = "Archivos de composición"
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return self.title or os.path.basename(self.file.name or "asset")
+
+    @property
+    def url(self):
         try:
-            image = ImageOps.exif_transpose(image)
+            return self.file.url
         except Exception:
-            pass
-
-        max_dim = self.MAX_IMAGE_DIMENSION
-        resized = image.width > max_dim or image.height > max_dim
-        if resized:
-            image.thumbnail((max_dim, max_dim), Image.LANCZOS)
-
-        fmt = (image.format or "").upper()
-        target_ext = ext
-        save_kwargs = {"optimize": True}
-
-        if fmt == "PNG" or ext == ".png":
-            if image.mode not in ("RGB", "RGBA", "L", "LA", "P"):
-                image = image.convert("RGBA")
-            target_ext = ".png"
-            save_kwargs["format"] = "PNG"
-        elif fmt == "WEBP" or ext == ".webp":
-            if image.mode not in ("RGB", "RGBA"):
-                image = image.convert("RGBA" if "A" in image.getbands() else "RGB")
-            target_ext = ".webp"
-            save_kwargs.update({"format": "WEBP", "quality": 82, "method": 6})
-        else:
-            if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
-                background = Image.new("RGB", image.size, (255, 255, 255))
-                alpha = image.convert("RGBA").split()[-1]
-                background.paste(image.convert("RGBA"), mask=alpha)
-                image = background
-            elif image.mode != "RGB":
-                image = image.convert("RGB")
-            target_ext = ".jpg"
-            save_kwargs.update({"format": "JPEG", "quality": 82, "progressive": True})
-
-        if not resized and ext == target_ext:
-            try:
-                self.file.seek(0)
-            except Exception:
-                pass
-            return
-
-        buffer = BytesIO()
-        try:
-            image.save(buffer, **save_kwargs)
-        except Exception:
-            try:
-                self.file.seek(0)
-            except Exception:
-                pass
-            return
-
-        new_name = os.path.splitext(os.path.basename(name))[0] + target_ext
-        self.file.save(new_name, ContentFile(buffer.getvalue()), save=False)
-
-    def save(self, *args, **kwargs):
-        self.full_clean(exclude=None)
-        self._optimize_image()
-        super().save(*args, **kwargs)
+            return ""
