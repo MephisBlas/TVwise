@@ -161,6 +161,33 @@ def category_delete(request, pk):
 
 
 @login_required
+@require_POST
+def category_playback_order(request, pk):
+    category = get_object_or_404(ScreenCategory, pk=pk)
+
+    def norm(val, allowed, default):
+        parts = [p.strip() for p in (val or "").split(",") if p.strip()]
+        out = []
+        for p in parts:
+            if p in allowed and p not in out:
+                out.append(p)
+        for p in default:
+            if p not in out:
+                out.append(p)
+        return ",".join([p for p in out if p in allowed])
+
+    category.loop_start_order = norm(request.POST.get("loop_start_order"), ["composition", "wall_start"], ["composition", "wall_start"])
+    category.loop_end_order = norm(request.POST.get("loop_end_order"), ["wall_end", "composition"], ["wall_end", "composition"])
+    if not category.loop_origin_at:
+        category.loop_origin_at = timezone.now()
+    category.save(update_fields=["loop_start_order", "loop_end_order", "loop_origin_at"])
+    next_url = request.POST.get("next") or request.GET.get("next")
+    if next_url and next_url.startswith("/"):
+        return redirect(next_url)
+    return redirect("pantallas:category_wall", pk=category.pk)
+
+
+@login_required
 def category_wall(request, pk):
     category = get_object_or_404(ScreenCategory, pk=pk)
     screens = list(Screen.objects.filter(category=category).order_by("position", "name", "id"))
@@ -188,6 +215,8 @@ def category_wall(request, pk):
         "editing": editing,
         "form": form,
         "next_order": next_order,
+        "loop_start_order": category.loop_start_order or "composition,wall_start",
+        "loop_end_order": category.loop_end_order or "wall_end,composition",
         "background_form": background_form,
     })
 
@@ -228,6 +257,8 @@ def wall_pass_save(request, pk):
         "editing": editing,
         "form": form,
         "next_order": next_order,
+        "loop_start_order": category.loop_start_order or "composition,wall_start",
+        "loop_end_order": category.loop_end_order or "wall_end,composition",
         "background_form": CategoryBackgroundForm(instance=category),
     })
 
@@ -1049,14 +1080,179 @@ def tv_view(request, code):
     })
 
 
-@never_cache
+
+def _playlist_cycle_ms(items):
+    return sum(max(0, int(getattr(i, "duration_seconds", 0) or 0)) for i in items) * 1000
+
+
+def _category_master_content_ms(category):
+    """Duración del bucle primario: la pantalla con más contenido en la categoría."""
+    max_ms = 0
+    for screen in Screen.objects.filter(category_id=category.id, active=True):
+        items = MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id")
+        ms = _playlist_cycle_ms(items)
+        if ms > max_ms:
+            max_ms = ms
+    return max_ms
+
+
+def _parse_order_csv(value, allowed, default):
+    raw = (value or "")
+    parts = [p.strip() for p in raw.split(",") if p.strip()]
+    out = []
+    for p in parts:
+        if p in allowed and p not in out:
+            out.append(p)
+    if not out:
+        out = [p for p in default if p in allowed]
+    # ensure all allowed present? no, allow omission
+    for p in default:
+        if p in allowed and p not in out:
+            out.append(p)
+    return out
+
+
+def _build_playback_schedule(category, composition_payload, live_state):
+    """Construye el reloj maestro de la categoría.
+
+    Bucle primario = contenido (max duración entre pantallas).
+    Secundarios (composición / recorridos inicio-fin) pausan el primario.
+    Recorridos "Siempre" son overlay independiente (no entran al reloj).
+    """
+    from datetime import timedelta
+
+    content_ms = _category_master_content_ms(category)
+    passes = list(category.wall_passes.filter(active=True).order_by("order", "id"))
+    start_passes = [p for p in passes if p.timing == WallPass.TIMING_START]
+    end_passes = [p for p in passes if p.timing == WallPass.TIMING_END]
+    always_passes = [p for p in passes if p.timing == WallPass.TIMING_ALWAYS]
+    start_total_ms = sum(p.duration_ms for p in start_passes)
+    end_total_ms = sum(p.duration_ms for p in end_passes)
+
+    # Composición activa (sin modo manual): queda activa hasta desactivarse.
+    comp_active = bool(live_state and live_state.composition_id and live_state.composition)
+    comp_ms = 0
+    comp_payload = composition_payload
+    comp_phase = None  # 'start' | 'end'
+    if comp_active:
+        comp_obj = live_state.composition
+        comp_ms = max(1, int(comp_obj.duration_seconds or 10)) * 1000
+        trigger = (getattr(live_state, "trigger", "") or getattr(comp_obj, "playback_trigger", "") or "start_loop")
+        if trigger in ("after_loop", "after_wall_pass"):
+            comp_phase = "end"
+        else:
+            # start_loop, before_wall_pass, manual(legacy), pair_simultaneous(legacy) -> inicio
+            comp_phase = "start"
+        if comp_payload is not None:
+            comp_payload["duration_seconds"] = comp_ms // 1000
+            comp_payload["scheduled"] = True
+            comp_payload["active"] = True
+
+    allowed_start = ["composition", "wall_start"]
+    allowed_end = ["wall_end", "composition"]
+    start_order = _parse_order_csv(getattr(category, "loop_start_order", ""), allowed_start, ["composition", "wall_start"])
+    end_order = _parse_order_csv(getattr(category, "loop_end_order", ""), allowed_end, ["wall_end", "composition"])
+
+    # Origen estable de categoría.
+    origin_dt = getattr(category, "loop_origin_at", None)
+    if not origin_dt:
+        origin_dt = category.created_at or timezone.now()
+    origin_ms = int(origin_dt.timestamp() * 1000)
+
+    slot_starts = {}
+    cursor = 0
+    sequence_blocks = []
+
+    def place_comp():
+        nonlocal cursor
+        if comp_active and comp_ms > 0:
+            sequence_blocks.append({"type": "composition", "start_ms": cursor, "duration_ms": comp_ms})
+            start = cursor
+            cursor += comp_ms
+            return start
+        return None
+
+    def place_wall(group_name, group_passes, group_total):
+        nonlocal cursor
+        if group_total <= 0:
+            return None
+        block_start = cursor
+        sequence_blocks.append({"type": group_name, "start_ms": cursor, "duration_ms": group_total})
+        for p in group_passes:
+            slot_starts[p.id] = cursor
+            cursor += p.duration_ms
+        return block_start
+
+    comp_start_ms = None
+    # Inicio de vuelta
+    for block in start_order:
+        if block == "composition":
+            if comp_phase == "start":
+                s = place_comp()
+                if s is not None and comp_start_ms is None:
+                    comp_start_ms = s
+        elif block == "wall_start":
+            place_wall("wall_start", start_passes, start_total_ms)
+
+    content_start_ms = cursor
+    content_duration_ms = max(0, content_ms)
+    # Siempre reservar al menos un marco mínimo si no hay nada, para evitar ciclo 0.
+    if content_duration_ms == 0 and not (comp_active and comp_ms > 0) and start_total_ms == 0 and end_total_ms == 0:
+        content_duration_ms = 5000
+    cursor += content_duration_ms
+
+    # Fin de vuelta
+    for block in end_order:
+        if block == "composition":
+            if comp_phase == "end":
+                s = place_comp()
+                if s is not None and comp_start_ms is None:
+                    comp_start_ms = s
+        elif block == "wall_end":
+            place_wall("wall_end", end_passes, end_total_ms)
+
+    cycle_ms = max(1, cursor)
+    has_sequence = (start_total_ms + end_total_ms + (comp_ms if comp_active else 0)) > 0
+    has_passes = bool(passes)
+
+    if comp_payload is not None and comp_active:
+        comp_payload["schedule"] = {
+            "origin_ms": origin_ms,
+            "cycle_ms": cycle_ms,
+            "comp_start_ms": comp_start_ms or 0,
+            "comp_duration_ms": comp_ms,
+            "content_start_ms": content_start_ms,
+            "content_duration_ms": content_duration_ms,
+            "sequence": True,
+        }
+
+    return {
+        "passes": passes,
+        "start_passes": start_passes,
+        "end_passes": end_passes,
+        "always_passes": always_passes,
+        "start_total_ms": start_total_ms,
+        "end_total_ms": end_total_ms,
+        "content_ms": content_duration_ms,
+        "cycle_ms": cycle_ms,
+        "origin_ms": origin_ms,
+        "slot_starts": slot_starts,
+        "sequence_blocks": sequence_blocks,
+        "has_sequence": has_sequence,
+        "has_passes": has_passes,
+        "comp_active": comp_active,
+        "comp_ms": comp_ms,
+        "comp_start_ms": comp_start_ms,
+        "content_start_ms": content_start_ms,
+        "composition_payload": comp_payload,
+    }
+
+
 def playlist_json(request, code):
     screen = get_object_or_404(Screen.objects.select_related("category"), code=code)
     token = request.GET.get("t")
     if token != screen.access_token:
         return JsonResponse({"error": "Token inválido"}, status=403)
-
-    from datetime import timedelta
 
     active_playlist_items = MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id")
     data = []
@@ -1074,14 +1270,9 @@ def playlist_json(request, code):
             "updated_at": item.updated_at.isoformat(),
         })
 
-    def _playlist_cycle_ms(items):
-        return sum(i.duration_seconds for i in items) * 1000
-
     content_ms = _playlist_cycle_ms(active_playlist_items)
     has_passes = False
     passes = []
-    start_passes = []
-    end_passes = []
     sync_enabled = False
     sync_layout = "sequence"
     canvas_cols = 4
@@ -1093,9 +1284,11 @@ def playlist_json(request, code):
     end_total_ms = 0
     cycle_ms = 0
     slot_starts = {}
-    live_state = None
     composition_payload = None
     origin_ms = 0
+    sequence_blocks = []
+    content_start_ms = 0
+    master_content_ms = content_ms
 
     if screen.category_id:
         category = screen.category
@@ -1109,103 +1302,30 @@ def playlist_json(request, code):
         except ValueError:
             group_index = 0
 
-        for cat_screen in Screen.objects.filter(category_id=category.id, active=True):
-            cat_items = MediaItem.objects.filter(screens=cat_screen, active=True).order_by("order", "id")
-            cat_cycle = _playlist_cycle_ms(cat_items)
-            if cat_cycle > content_ms:
-                content_ms = cat_cycle
-
-        passes_qs = category.wall_passes.filter(active=True).order_by("order", "id")
-        if passes_qs.exists():
-            has_passes = True
-            scheduled = True
-            passes = list(passes_qs)
-            start_passes = [p for p in passes if p.timing == WallPass.TIMING_START]
-            end_passes = [p for p in passes if p.timing == WallPass.TIMING_END]
-            start_total_ms = sum(p.duration_ms for p in start_passes)
-            end_total_ms = sum(p.duration_ms for p in end_passes)
-
-        base_cycle_ms = start_total_ms + content_ms + end_total_ms
         live_state = _get_live_composition_state(category)
-
-        if live_state and live_state.composition:
-            comp_obj = live_state.composition
+        if live_state and live_state.composition_id:
             composition_payload = _composition_payload_for_screen(screen, live_state)
-            trigger = live_state.trigger
-            if trigger != CompositionLiveState.TRIGGER_MANUAL:
-                comp_seconds = max(1, int(comp_obj.duration_seconds or 10))
-                comp_ms = comp_seconds * 1000
-                started = live_state.started_at or timezone.now()
-                origin_ms = int(started.timestamp() * 1000)
-                has_start_passes = start_total_ms > 0
 
-                if trigger in (
-                    CompositionLiveState.TRIGGER_START_LOOP,
-                    CompositionLiveState.TRIGGER_PAIR_SIMULTANEOUS,
-                ) or (trigger == CompositionLiveState.TRIGGER_BEFORE_WALL_PASS and has_start_passes):
-                    # Composición al inicio, antes del contenido y de los recorridos de inicio.
-                    comp_start_ms = 0
-                    content_start_ms = comp_ms + start_total_ms
-                    start_pass_shift = comp_ms
-                    end_pass_base = comp_ms + start_total_ms + content_ms
-                elif trigger in (
-                    CompositionLiveState.TRIGGER_BEFORE_WALL_PASS,
-                    CompositionLiveState.TRIGGER_AFTER_LOOP,
-                ):
-                    # Composición al terminar el contenido, antes de los recorridos finales.
-                    comp_start_ms = start_total_ms + content_ms
-                    content_start_ms = start_total_ms
-                    start_pass_shift = 0
-                    end_pass_base = start_total_ms + content_ms + comp_ms
-                else:
-                    # TRIGGER_AFTER_WALL_PASS: después de todos los recorridos.
-                    comp_start_ms = base_cycle_ms
-                    content_start_ms = start_total_ms
-                    start_pass_shift = 0
-                    end_pass_base = start_total_ms + content_ms
+        schedule = _build_playback_schedule(category, composition_payload, live_state)
+        passes = schedule["passes"]
+        has_passes = schedule["has_passes"]
+        start_total_ms = schedule["start_total_ms"]
+        end_total_ms = schedule["end_total_ms"]
+        cycle_ms = schedule["cycle_ms"]
+        origin_ms = schedule["origin_ms"]
+        slot_starts = schedule["slot_starts"]
+        sequence_blocks = schedule["sequence_blocks"]
+        master_content_ms = schedule["content_ms"]
+        content_start_ms = schedule["content_start_ms"]
+        composition_payload = schedule["composition_payload"]
+        scheduled = schedule["has_sequence"] or has_passes or (cycle_ms > 0)
 
-                cycle_ms = base_cycle_ms + comp_ms
-                scheduled = True
-                if has_passes:
-                    cursor = start_pass_shift
-                    for p in start_passes:
-                        slot_starts[p.id] = cursor
-                        cursor += p.duration_ms
-                    cursor = end_pass_base
-                    for p in end_passes:
-                        slot_starts[p.id] = cursor
-                        cursor += p.duration_ms
-                if composition_payload is not None:
-                    composition_payload["duration_seconds"] = comp_seconds
-                    composition_payload["schedule"] = {
-                        "origin_ms": origin_ms,
-                        "cycle_ms": cycle_ms,
-                        "comp_start_ms": comp_start_ms,
-                        "comp_duration_ms": comp_ms,
-                        "content_start_ms": content_start_ms,
-                        "content_duration_ms": content_ms,
-                    }
-            elif has_passes:
-                # Manual: los recorridos mantienen su ciclo normal.
-                cursor = 0
-                for p in start_passes:
-                    slot_starts[p.id] = cursor
-                    cursor += p.duration_ms
-                cursor = start_total_ms + content_ms
-                for p in end_passes:
-                    slot_starts[p.id] = cursor
-                    cursor += p.duration_ms
-                cycle_ms = base_cycle_ms
-        elif has_passes:
-            cursor = 0
-            for p in start_passes:
-                slot_starts[p.id] = cursor
-                cursor += p.duration_ms
-            cursor = start_total_ms + content_ms
-            for p in end_passes:
-                slot_starts[p.id] = cursor
-                cursor += p.duration_ms
-            cycle_ms = base_cycle_ms
+        # Asegurar origin estable persistido.
+        if not getattr(category, "loop_origin_at", None):
+            try:
+                ScreenCategory.objects.filter(pk=category.pk, loop_origin_at__isnull=True).update(loop_origin_at=timezone.now())
+            except Exception:
+                pass
 
     server_time_ms = int(timezone.now().timestamp() * 1000)
     sync_response_enabled = (sync_enabled and len(group_screens) > 1) or (has_passes and len(group_screens) >= 1)
@@ -1238,6 +1358,17 @@ def playlist_json(request, code):
             "group_index": group_index,
             "group_screen_ids": list(group_screens),
         },
+        "playback": {
+            "origin_ms": origin_ms,
+            "cycle_ms": cycle_ms,
+            "content_ms": master_content_ms,
+            "content_start_ms": content_start_ms,
+            "content_duration_ms": master_content_ms,
+            "start_ms": start_total_ms,
+            "end_ms": end_total_ms,
+            "sequence_blocks": sequence_blocks,
+            "master": True,
+        },
         "wall": {
             "enabled": has_passes,
             "group_size": len(group_screens) or 1,
@@ -1245,10 +1376,11 @@ def playlist_json(request, code):
             "server_time_ms": server_time_ms,
             "origin_ms": origin_ms,
             "scheduled": scheduled,
-            "content_ms": content_ms,
+            "content_ms": master_content_ms,
             "start_ms": start_total_ms,
             "end_ms": end_total_ms,
             "cycle_ms": cycle_ms,
+            "sequence_blocks": sequence_blocks,
             "passes": [
                 {
                     "id": p.id,
@@ -1268,6 +1400,7 @@ def playlist_json(request, code):
                     "effect_enabled": bool(p.effect_enabled),
                     "effect_colors": p.effect_colors or "",
                     "effect_intensity": getattr(p, "effect_intensity", 70) or 70,
+                    "pause_during_sequence": bool(getattr(p, "pause_during_sequence", True)),
                     "slot_start_ms": slot_starts.get(p.id),
                     "interval_seconds": p.interval_seconds,
                     "order": p.order,
@@ -1284,8 +1417,6 @@ def playlist_json(request, code):
         "items": data,
     })
 
-
-@never_cache
 def playlist_version(request, code):
     screen = get_object_or_404(Screen.objects.select_related("category"), code=code)
     token = request.GET.get("t")

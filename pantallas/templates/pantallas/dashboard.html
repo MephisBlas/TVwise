@@ -50,6 +50,17 @@
                         </div>
                         <div class="actions category-head-actions">
                             {% if category.active %}<span class="status on">Activa</span>{% else %}<span class="status off">Inactiva</span>{% endif %}
+                            <button type="button" class="btn small secondary loop-order-btn"
+                                data-category-id="{{ category.id }}"
+                                data-category-name="{{ category.name|escape }}"
+                                data-start-order="{{ category.loop_start_order|default:'composition,wall_start' }}"
+                                data-end-order="{{ category.loop_end_order|default:'wall_end,composition' }}"
+                                data-has-composition="{% for comp in category.compositions.all %}{% if comp.active %}1{% endif %}{% empty %}{% endfor %}"
+                                data-has-start="{% for p in category.wall_passes.all %}{% if p.active and p.timing == 'start' %}1{% endif %}{% endfor %}"
+                                data-has-end="{% for p in category.wall_passes.all %}{% if p.active and p.timing == 'end' %}1{% endif %}{% endfor %}"
+                                data-action="{% url 'pantallas:category_playback_order' category.id %}">
+                                Orden del bucle
+                            </button>
                         </div>
                     </div>
 
@@ -152,6 +163,77 @@
     {% endif %}
 </section>
 
+<div id="loopOrderModal" class="media-modal" aria-hidden="true">
+    <div class="media-modal-box loop-order-modal-box" role="dialog" aria-modal="true" aria-labelledby="loopOrderTitle">
+        <div class="media-modal-header" style="background:#fff; border-bottom:1px solid #f1d5db;">
+            <div>
+                <h3 id="loopOrderTitle" style="color:#111827;">Orden del bucle</h3>
+                <p style="margin:6px 0 0; color:#6b7280; font-size:13px;">Define qué se reproduce antes y después del contenido.</p>
+            </div>
+            <button class="preview-close" type="button" id="loopOrderClose">Cerrar</button>
+        </div>
+        <div class="loop-order-modal-body">
+            <p class="loop-order-modal-sub">El <strong style="color:#b91c1c;">bucle primario</strong> es el contenido de la ubicación (manda la pantalla con más contenido). Los bloques de inicio/fin <strong>pausan</strong> la publicidad y luego continúa.</p>
+            <form method="post" id="loopOrderForm" class="loop-order-form">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{% url 'pantallas:dashboard' %}">
+
+                <div class="loop-order-visual">
+                    <div class="loop-step loop-step-start">
+                        <span class="loop-step-badge">Paso 1</span>
+                        <h4>Inicio de vuelta</h4>
+                        <p>Se reproduce antes de empezar el contenido.</p>
+                        <label>
+                            <span class="label">¿Qué entra primero?</span>
+                            <select class="input" name="loop_start_order" id="loopStartOrder">
+                                <option value="composition,wall_start">Composición → Recorridos de inicio</option>
+                                <option value="wall_start,composition">Recorridos de inicio → Composición</option>
+                                <option value="composition">Solo composición</option>
+                                <option value="wall_start">Solo recorridos de inicio</option>
+                            </select>
+                        </label>
+                        <p class="loop-order-hint" id="loopStartHint"></p>
+                    </div>
+
+                    <div class="loop-arrow" aria-hidden="true">→</div>
+
+                    <div class="loop-step loop-step-content">
+                        <span class="loop-step-badge">Bucle primario</span>
+                        <h4>Contenido / Publicidad</h4>
+                        <p>Este es el bucle principal. Las pantallas más cortas repiten su contenido hasta completar la vuelta.</p>
+                    </div>
+
+                    <div class="loop-arrow" aria-hidden="true">→</div>
+
+                    <div class="loop-step loop-step-end">
+                        <span class="loop-step-badge">Paso 2</span>
+                        <h4>Fin de vuelta</h4>
+                        <p>Se reproduce al terminar el contenido y luego vuelve a iniciar.</p>
+                        <label>
+                            <span class="label">¿Qué entra al final?</span>
+                            <select class="input" name="loop_end_order" id="loopEndOrder">
+                                <option value="wall_end,composition">Recorridos de final → Composición</option>
+                                <option value="composition,wall_end">Composición → Recorridos de final</option>
+                                <option value="wall_end">Solo recorridos de final</option>
+                                <option value="composition">Solo composición</option>
+                            </select>
+                        </label>
+                        <p class="loop-order-hint" id="loopEndHint"></p>
+                    </div>
+                </div>
+
+                <div class="loop-order-footer">
+                    <p class="loop-order-note"><strong>Nota:</strong> los recorridos “Siempre” son overlay (encima del contenido) y se configuran en cada recorrido.</p>
+                    <div class="form-actions" style="margin:0;">
+                        <button class="btn" type="submit">Guardar orden</button>
+                        <button class="btn secondary" type="button" id="loopOrderCancel">Cancelar</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <div id="previewModal" class="preview-modal" aria-hidden="true">
     <div class="preview-box" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
         <div class="preview-header">
@@ -168,5 +250,5 @@
 
 {% block extra_js %}
 <script src="{% static 'pantallas/js/live_preview.js' %}"></script>
-<script src="{% static 'pantallas/js/dashboard.js' %}"></script>
+<script src="{% static 'pantallas/js/dashboard.js' %}?v=4"></script>
 {% endblock %}

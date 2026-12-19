@@ -3,3 +3,33 @@
 .category-actions { margin-bottom: 14px; }
 .dashboard-empty { margin-top: 8px; padding: 24px; }
 .empty-cta { margin-top: 16px; }
+
+
+/* Modal orden del bucle */
+.loop-order-modal-box { max-width: 980px; border: 1px solid #f1d5db; }
+.loop-order-modal-body { padding: 24px; background: #fff; color: #111827; }
+.loop-order-modal-sub { margin: 0 0 18px; color: #6b7280; }
+.loop-order-visual { display:grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr); gap: 14px; align-items: stretch; margin-bottom: 14px; }
+.loop-step { border:1px solid #e5e7eb; border-radius: 14px; background:#fff; padding:16px; display:flex; flex-direction:column; gap:10px; }
+.loop-step-start { border-color:#f2c9d2; background: linear-gradient(180deg,#fff7f8 0%, #fff 100%); }
+.loop-step-content { border-color:#111827; background:#111827; color:#fff; justify-content:center; align-items:center; text-align:center; min-height: 180px; }
+.loop-step-end { border-color:#f2c9d2; background: linear-gradient(180deg,#fff7f8 0%, #fff 100%); }
+.loop-step-badge { display:inline-flex; align-self:flex-start; padding:5px 10px; border-radius:999px; background:#e11d48; color:#fff; font-size:11px; font-weight:800; letter-spacing:.02em; text-transform:uppercase; }
+.loop-step-content .loop-step-badge { background:#fff; color:#b91c1c; }
+.loop-step h4 { margin:0; font-size:18px; line-height:1.2; }
+.loop-step p { margin:0; font-size:13px; color:#6b7280; line-height:1.45; }
+.loop-step-content p { color:rgba(255,255,255,.78); }
+.loop-step label span.label { display:block; font-size:12px; font-weight:700; margin-bottom:6px; color:#374151; }
+.loop-arrow { display:flex; align-items:center; justify-content:center; color:#e11d48; font-size:28px; font-weight:800; }
+.loop-step select.input { width:100%; }
+.loop-order-hint { margin: 2px 0 0; font-size:12px; color:#9ca3af; min-height: 18px; }
+.loop-order-hint.warn { color:#b91c1c; }
+.loop-order-footer { display:flex; justify-content:space-between; align-items:center; gap:16px; margin-top:18px; padding-top:16px; border-top:1px solid #f1d5db; flex-wrap:wrap; }
+.loop-order-note { margin:0; color:#6b7280; font-size:13px; }
+.loop-order-note strong { color:#b91c1c; }
+.loop-order-modal-box .btn { min-width: 140px; }
+@media (max-width: 980px) {
+  .loop-order-visual { grid-template-columns: 1fr; }
+  .loop-arrow { transform: rotate(90deg); padding: 2px 0; }
+  .loop-step-content { min-height: 120px; }
+}

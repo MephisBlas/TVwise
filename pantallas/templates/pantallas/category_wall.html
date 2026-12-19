@@ -136,6 +136,16 @@
                                 <label>¿Cuándo aparece?</label>
                                 {{ form.timing }}
                             </div>
+                            <div class="field" data-field-name="interval_seconds">
+                                <label for="passIntervalSeconds">Cada cuántos segundos (solo “Siempre”)</label>
+                                {{ form.interval_seconds }}
+                                <span class="helptext">0 = bucle continuo. Solo aplica cuando el recorrido está en modo Siempre.</span>
+                            </div>
+                            <div class="field" data-field-name="pause_during_sequence">
+                                <label>Overlay “Siempre” durante bloques secuenciales</label>
+                                <label class="checkbox-inline">{{ form.pause_during_sequence }}<span>Pausar este overlay mientras hay composición o recorridos de inicio/fin</span></label>
+                                <span class="helptext">Recomendado: activado para no tapar la composición.</span>
+                            </div>
                             <div class="field" data-field-name="direction">
                                 <label>Dirección del recorrido</label>
                                 {{ form.direction }}

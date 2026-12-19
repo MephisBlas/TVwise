@@ -173,16 +173,19 @@
 
     var compositionState = {
         key: '',
-        trigger: 'manual',
+        trigger: '',
         active: false,
         data: null,
         schedule: null,
-        phase: '',
-        fetchLocal: 0,
         serverAtFetch: 0,
-        scheduleTimer: null,
-        manualTimer: null
+        fetchLocal: 0,
+        phase: '',
+        blockType: '',
+        manualTimer: null,
+        scheduleTimer: null
     };
+
+    window.TVWisePlayback = { phase: 'content', blockType: '' };
 
     function stopPlayback(stopStage) {
         playGen += 1;
@@ -191,114 +194,116 @@
             clearInterval(watchDog);
             watchDog = null;
         }
+        timer = null;
         isPlaying = false;
         if (stopStage) {
-            var stageEl = document.getElementById('stage');
-            if (stageEl) stageEl.innerHTML = '';
+            var stage = document.getElementById('stage');
+            if (stage) stage.innerHTML = '';
         }
     }
 
     function compositionDomKey(comp) {
-        return [comp.id, comp.mode, comp.background_color, comp.background_image,
-            comp.started_at_ms, comp.ends_at_ms, comp.trigger, comp.duration_seconds,
-            (comp.items || []).map(function(i) {
-                return [i.url, i.x_pct, i.y_pct, i.w_pct, i.h_pct, i.fit, i.bg_color, i.opacity,
-                        i.brightness, i.contrast, i.saturation, i.grayscale, i.blur,
-                        i.animation, i.animation_duration_ms].join(':');
-            }).join('|')].join('||');
+        if (!comp) return '';
+        return [comp.composition_id || '', comp.name || '', comp.mode || '', comp.background_color || '',
+                comp.background_url || '', comp.started_at_ms || '', comp.ends_at_ms || '', comp.trigger || '',
+                (comp.items || []).map(function (it) {
+                    return [it.asset_id || it.media_id, it.slot, it.x_pct, it.y_pct, it.w_pct, it.h_pct, it.fit, it.opacity,
+                            it.animation, it.animation_duration_ms || 0, it.updated_at || '', it.order, it.url].join('~');
+                }).join('|')].join('||');
     }
 
     function hideCompositionDom() {
         var layer = document.getElementById('composition-layer');
-        if (layer) {
-            layer.className = '';
-            layer.innerHTML = '';
-            layer.style.backgroundColor = '';
-            layer.style.backgroundImage = '';
-            layer.style.backgroundSize = '';
-            layer.style.backgroundPosition = '';
-            layer.style.backgroundRepeat = '';
-        }
-        var stage = document.getElementById('stage');
-        if (stage) stage.style.visibility = '';
+        if (!layer) return;
+        layer.innerHTML = '';
+        layer.style.backgroundColor = 'transparent';
+        layer.style.backgroundImage = 'none';
+        layer.style.opacity = '0';
+        layer.querySelectorAll('video').forEach(function (v) {
+            try { v.pause(); } catch (e) {}
+            try { v.removeAttribute('src'); v.load(); } catch (e) {}
+        });
         compositionState.key = '';
         compositionState.active = false;
     }
 
     function applyCompositionMediaStyle(el, it) {
-        var fit = it.fit === 'contain' ? 'contain' : (it.fit === 'fill' ? 'fill' : 'cover');
-        el.style.objectFit = fit;
-        var opacity = (it.opacity == null ? 100 : it.opacity);
-        el.style.setProperty('--comp-opacity', String(Math.max(0, Math.min(100, opacity)) / 100));
-        el.style.setProperty('--comp-dur', Math.max(300, it.animation_duration_ms || 12000) + 'ms');
-        var filters = [];
-        var brightness = (it.brightness == null ? 100 : it.brightness);
-        var contrast = (it.contrast == null ? 100 : it.contrast);
-        var saturation = (it.saturation == null ? 100 : it.saturation);
-        var grayscale = (it.grayscale == null ? 0 : it.grayscale);
-        var blur = (it.blur == null ? 0 : it.blur);
-        if (brightness !== 100) filters.push('brightness(' + (brightness / 100) + ')');
-        if (contrast !== 100) filters.push('contrast(' + (contrast / 100) + ')');
-        if (saturation !== 100) filters.push('saturate(' + (saturation / 100) + ')');
-        if (grayscale > 0) filters.push('grayscale(' + grayscale + '%)');
-        if (blur > 0) filters.push('blur(' + blur + 'px)');
-        el.style.filter = filters.join(' ');
+        el.style.position = 'absolute';
+        el.style.left = (it.x_pct || 0) + '%';
+        el.style.top = (it.y_pct || 0) + '%';
+        el.style.width = (it.w_pct || 100) + '%';
+        el.style.height = (it.h_pct || 100) + '%';
+        el.style.objectFit = it.fit || 'cover';
+        el.style.objectPosition = 'center center';
+        el.style.opacity = String((typeof it.opacity === 'number' ? it.opacity : 100) / 100);
+        el.style.background = it.bg_color || 'transparent';
+        var bf = 'brightness(' + (it.brightness == null ? 100 : it.brightness) + '%) ' +
+            'contrast(' + (it.contrast == null ? 100 : it.contrast) + '%) ' +
+            'saturate(' + (it.saturation == null ? 100 : it.saturation) + '%) ' +
+            'grayscale(' + (it.grayscale == null ? 0 : it.grayscale) + '%) ' +
+            'blur(' + (it.blur == null ? 0 : it.blur) + 'px)';
+        el.style.filter = bf;
+        el.style.webkitFilter = bf;
+        var anim = (it.animation || 'none');
+        if (anim !== 'none') {
+            var dur = Math.max(300, it.animation_duration_ms || 12000);
+            var name = anim === 'fade' ? 'compFade' : anim === 'zoom' ? 'compZoom' : anim === 'pan' ? 'compPan' : anim === 'pulse' ? 'compPulse' : 'none';
+            if (name !== 'none') {
+                el.style.animation = name + ' ' + dur + 'ms ease-in-out infinite alternate';
+            }
+        }
     }
 
     function renderCompositionDom(data) {
         var comp = data && data.composition;
         var layer = document.getElementById('composition-layer');
-        var stage = document.getElementById('stage');
-        if (!layer || !comp || !comp.active) return false;
-
+        if (!comp || !comp.active || !layer) {
+            hideCompositionDom();
+            return false;
+        }
         var key = compositionDomKey(comp);
         if (compositionState.active && compositionState.key === key) return true;
         compositionState.key = key;
-
-        layer.innerHTML = '';
-        layer.className = 'active';
+        hideCompositionDom();
         layer.style.backgroundColor = comp.background_color || '#000000';
-        if (comp.background_image) {
-            layer.style.backgroundImage = 'url("' + String(comp.background_image).replace(/"/g, '\\"') + '")';
+        if (comp.background_url) {
+            layer.style.backgroundImage = "url('" + String(comp.background_url).replace(/'/g, '%27') + "')";
             layer.style.backgroundSize = 'cover';
             layer.style.backgroundPosition = 'center';
             layer.style.backgroundRepeat = 'no-repeat';
-        } else {
-            layer.style.backgroundImage = 'none';
         }
-        if (stage) stage.style.visibility = 'hidden';
-
-        (comp.items || []).forEach(function(it) {
-            var wrap = document.createElement('div');
-            wrap.className = 'comp-item';
-            wrap.style.left = (it.x_pct || 0) + '%';
-            wrap.style.top = (it.y_pct || 0) + '%';
-            wrap.style.width = (it.w_pct || 100) + '%';
-            wrap.style.height = (it.h_pct || 100) + '%';
-            if (it.bg_color) wrap.style.background = it.bg_color;
-
-            var anim = (it.animation && it.animation !== 'none') ? (' anim-' + it.animation) : '';
-
-            if (it.type === 'video') {
+        var items = comp.items || [];
+        for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            if (!it || !it.url) continue;
+            var mediaType = it.media_type || 'image';
+            if (mediaType === 'video') {
                 var v = document.createElement('video');
-                v.className = 'comp-media' + anim;
-                v.src = it.url;
-                v.autoplay = true; v.muted = true; v.loop = true; v.playsInline = true;
-                v.setAttribute('autoplay',''); v.setAttribute('muted',''); v.setAttribute('playsinline',''); v.setAttribute('webkit-playsinline','');
                 applyCompositionMediaStyle(v, it);
-                wrap.appendChild(v);
-                try { var p = v.play(); if (p && p.catch) p.catch(function(){}); } catch(e){}
+                v.autoplay = true;
+                v.muted = true;
+                v.defaultMuted = true;
+                v.loop = true;
+                v.preload = 'auto';
+                v.playsInline = true;
+                v.setAttribute('autoplay', '');
+                v.setAttribute('muted', '');
+                v.setAttribute('playsinline', '');
+                v.setAttribute('webkit-playsinline', '');
+                v.setAttribute('preload', 'auto');
+                v.src = it.url;
+                layer.appendChild(v);
+                try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
             } else {
                 var img = document.createElement('img');
-                img.className = 'comp-media' + anim;
+                applyCompositionMediaStyle(img, it);
                 img.src = it.url;
                 img.alt = it.title || '';
-                applyCompositionMediaStyle(img, it);
-                wrap.appendChild(img);
+                layer.appendChild(img);
             }
-            layer.appendChild(wrap);
-        });
+        }
         compositionState.active = true;
+        layer.style.opacity = '1';
         return true;
     }
 
@@ -324,52 +329,77 @@
         return pos < 0 ? pos + sch.cycle_ms : pos;
     }
 
-    function currentSchedulePhase() {
+    function currentSequenceBlock() {
         var sch = compositionState.schedule;
-        if (!sch || !sch.cycle_ms) return '';
+        if (!sch || !sch.cycle_ms) return null;
         var pos = schedulePosition();
-        var compStart = sch.comp_start_ms || 0;
-        if (pos >= compStart && pos < compStart + (sch.comp_duration_ms || 0)) {
-            return 'comp';
+        var blocks = sch.sequence_blocks || [];
+        for (var i = 0; i < blocks.length; i++) {
+            var b = blocks[i];
+            var start = b.start_ms || 0;
+            var dur = b.duration_ms || 0;
+            if (dur <= 0) continue;
+            if (pos >= start && pos < (start + dur)) return b;
         }
-        var contentStart = sch.content_start_ms || 0;
-        var contentDur = (typeof sch.content_duration_ms === 'number')
-            ? sch.content_duration_ms
-            : Math.max(0, sch.cycle_ms - (sch.comp_duration_ms || 0));
-        if (contentDur > 0 && pos >= contentStart && pos < contentStart + contentDur) {
-            return 'content';
+        // composición por rango (compatibilidad)
+        if (sch.comp_duration_ms > 0) {
+            var cStart = sch.comp_start_ms || 0;
+            var cDur = sch.comp_duration_ms || 0;
+            if (pos >= cStart && pos < (cStart + cDur)) {
+                return { type: 'composition', start_ms: cStart, duration_ms: cDur };
+            }
         }
-        return 'pass';
+        return null;
+    }
+
+    function currentSchedulePhase() {
+        var block = currentSequenceBlock();
+        if (block) return block.type; // composition | wall_start | wall_end
+        return 'content';
+    }
+
+    function setPlaybackPhase(phase, blockType) {
+        compositionState.phase = phase;
+        compositionState.blockType = blockType || '';
+        window.TVWisePlayback.phase = phase;
+        window.TVWisePlayback.blockType = blockType || '';
     }
 
     function setSchedulePhase(phase) {
         var prev = compositionState.phase;
-        if (prev === phase) return;
-        compositionState.phase = phase;
-        if (phase === 'content') {
-            // Turno del bucle original: la composición se oculta y el playlist
-            // arranca desde el primer elemento.
-            hideCompositionDom();
-            stopPlayback(true);
-            index = 0;
-            if (items.length) showItem();
-        } else if (phase === 'comp') {
-            // Turno de la composición: se detiene el playlist y ella ocupa la pantalla.
-            stopPlayback(false);
-        } else {
-            // Turno de los recorridos: sin playlist de fondo.
-            hideCompositionDom();
-            stopPlayback(true);
+        if (prev === phase && phase !== 'content') {
+            setPlaybackPhase(phase, phase === 'content' ? '' : phase);
+            return;
         }
+        setPlaybackPhase(phase, phase === 'content' ? '' : phase);
+
+        if (phase === 'content') {
+            hideCompositionDom();
+            stopPlayback(false);
+            index = 0;
+            showItem();
+            return;
+        }
+
+        if (phase === 'composition') {
+            stopPlayback(true);
+            renderCompositionDom(compositionState.data);
+            return;
+        }
+
+        // wall_start / wall_end: secundarios secuenciales (pausan primario)
+        stopPlayback(true);
+        hideCompositionDom();
     }
 
     function scheduleTick() {
-        if (compositionState.trigger === 'manual' || !compositionState.schedule || !compositionState.data) return;
+        if (!compositionState.schedule) return;
         var phase = currentSchedulePhase();
         if (phase !== compositionState.phase) {
             setSchedulePhase(phase);
+            return;
         }
-        if (phase === 'comp') {
+        if (phase === 'composition') {
             renderCompositionDom(compositionState.data);
         }
     }
@@ -380,65 +410,63 @@
         scheduleTick();
     }
 
-    // Devuelve true si la composición ocupa la pantalla (bloquea el playlist).
+    function buildMasterSchedule(data) {
+        var playback = data && data.playback;
+        var comp = data && data.composition;
+        if (!playback || !playback.cycle_ms) return null;
+        return {
+            origin_ms: playback.origin_ms || 0,
+            cycle_ms: playback.cycle_ms || 0,
+            comp_start_ms: (comp && comp.schedule && comp.schedule.comp_start_ms) || 0,
+            comp_duration_ms: (comp && comp.schedule && comp.schedule.comp_duration_ms) || 0,
+            content_start_ms: playback.content_start_ms || 0,
+            content_duration_ms: playback.content_duration_ms || playback.content_ms || 0,
+            sequence_blocks: playback.sequence_blocks || []
+        };
+    }
+
+    // Devuelve true si un bloque secuencial ocupa la pantalla (bloquea el playlist).
     function applyComposition(data) {
         var comp = data && data.composition;
-
-        if (!comp || !comp.active) {
-            stopScheduleTimer();
-            stopManualTimer();
-            var wasActive = compositionState.active;
-            hideCompositionDom();
-            compositionState.data = null;
-            compositionState.trigger = '';
-            compositionState.schedule = null;
-            compositionState.phase = '';
-            if (wasActive) stopPlayback(false);
-            return false;
-        }
-
         compositionState.data = data;
-        compositionState.trigger = comp.trigger || 'manual';
 
-        if (compositionState.trigger === 'manual') {
+        var master = buildMasterSchedule(data);
+        compositionState.schedule = master;
+        compositionState.fetchLocal = Date.now();
+        compositionState.serverAtFetch = (data.wall && data.wall.server_time_ms) || (comp && comp.server_time_ms) || (data.playback && data.playback.server_time_ms) || 0;
+
+        // Composición manual legacy (one-shot): mantener compatibilidad.
+        if (comp && comp.active && comp.trigger === 'manual') {
             stopScheduleTimer();
             compositionState.schedule = null;
-            compositionState.phase = '';
+            compositionState.phase = 'composition';
+            setPlaybackPhase('composition', 'composition');
+            stopManualTimer();
+            stopPlayback(false);
+            renderCompositionDom(data);
             var serverNow = comp.server_time_ms || 0;
             var endsAt = comp.ends_at_ms || 0;
             var localEnds = Date.now() + Math.max(0, endsAt - serverNow);
-            var now = Date.now();
-            if (endsAt && serverNow && now >= localEnds) {
-                hideCompositionDom();
-                stopPlayback(false);
-                stopManualTimer();
-                compositionState.manualTimer = setTimeout(loadPlaylist, 600);
-                return true;
-            }
-            stopPlayback(false);
-            renderCompositionDom(data);
-            stopManualTimer();
-            var waitMs = Math.max(500, localEnds - now + 250);
-            compositionState.manualTimer = setTimeout(function () {
-                loadPlaylist();
-            }, waitMs);
+            var waitMs = Math.max(500, localEnds - Date.now() + 250);
+            compositionState.manualTimer = setTimeout(function () { loadPlaylist(); }, waitMs);
             return true;
         }
 
         stopManualTimer();
-        compositionState.schedule = comp.schedule || null;
-        compositionState.fetchLocal = Date.now();
-        compositionState.serverAtFetch = (data.wall && data.wall.server_time_ms) || comp.server_time_ms || 0;
-        if (!compositionState.schedule) {
+
+        // Sin schedule maestro no bloqueamos; la playlist corre como primario.
+        if (!master || !master.cycle_ms) {
             stopScheduleTimer();
+            setPlaybackPhase('content', '');
+            var wasActive = compositionState.active;
             hideCompositionDom();
-            compositionState.phase = '';
+            if (wasActive) stopPlayback(false);
             return false;
         }
+
         startScheduleTimer();
-        // El playlist solo debe arrancar por su cuenta cuando la fase actual
-        // es la del bucle original; en composición o recorridos queda bloqueado.
-        return compositionState.phase !== 'content';
+        var phase = currentSchedulePhase();
+        return phase !== 'content';
     }
 
     function notifyChrome(data) {

@@ -219,10 +219,17 @@
         }
     }
 
+    function isSequentialPhase() {
+        var pb = window.TVWisePlayback;
+        if (!pb) return false;
+        return pb.phase === 'composition' || pb.phase === 'wall_start' || pb.phase === 'wall_end';
+    }
+
     function tick() {
         if (!state.nodes.length) return;
         var now = state.baseServer + (Date.now() - state.baseLocal) - (state.origin || 0);
         var cycle = state.cycleMs;
+        var seqActive = isSequentialPhase();
         var groupSize = state.groupSize || 1;
         var groupIndex = Math.max(0, Math.min(state.groupIndex || 0, groupSize - 1));
 
@@ -243,6 +250,15 @@
 
             if (!scheduled) {
                 /* Modo "Siempre": recorre todas las TVs en secuencia y luego repite. */
+                var isAlwaysOverlay = (p.timing === 'always');
+                if (isAlwaysOverlay && p.pause_during_sequence && seqActive) {
+                    if (node.visible) {
+                        node.el.style.opacity = '0';
+                        node.visible = false;
+                    }
+                    node.lastProgress = 0;
+                    continue;
+                }
                 var waitMs = Math.max(0, (p.interval_seconds || 0) * 1000);
                 var period = duration + waitMs;
                 var posAlways = ((now % period) + period) % period;

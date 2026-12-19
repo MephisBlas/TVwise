@@ -843,3 +843,12 @@ body { background: #fff; }
   #wallPassFields .field[data-field-name="text"] input[type="text"],
   #wallPassFields .field[data-field-name="image"] input[type="file"] { max-width: none; }
 }
+
+/* Orden del bucle */
+.loop-order-card .step-body { padding-top: 14px; }
+.loop-order-form { display: flex; flex-direction: column; gap: 12px; }
+.loop-order-grid { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 14px; align-items: end; }
+.loop-order-middle { display: flex; align-items: center; justify-content: center; padding-bottom: 6px; }
+.loop-order-pill { display: inline-flex; align-items: center; padding: 10px 14px; border-radius: 999px; background: #111827; color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.loop-order-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+@media (max-width: 900px) { .loop-order-grid { grid-template-columns: 1fr; } .loop-order-middle { justify-content: flex-start; padding-bottom: 0; } }

@@ -18,8 +18,8 @@
     </div>
     <div class="cp-actions">
       <a class="btn small secondary" href="{% url 'pantallas:dashboard' %}">{% icon "arrow-left" %} Volver</a>
-      <button class="btn small secondary" id="btnStop" type="button">Detener</button>
-      <button class="btn small dark" id="btnLaunch" type="button">{% icon "play" %} Reproducir</button>
+      <button class="btn small secondary" id="btnStop" type="button">Desactivar</button>
+      <button class="btn small dark" id="btnLaunch" type="button">{% icon "play" %} Activar</button>
       <button class="btn small" id="btnSave" type="button">{% icon "circle-check" %} Guardar</button>
     </div>
   </header>
@@ -160,8 +160,7 @@
             <div class="field span-all">
               <label for="compTrigger">Orden de reproducción</label>
               <select id="compTrigger" autocomplete="off">
-                <option value="manual" {% if playback_trigger == 'manual' %}selected{% endif %}>Manual (reproducir ahora)</option>
-                <option value="start_loop" {% if playback_trigger == 'start_loop' %}selected{% endif %}>Al inicio del bucle original</option>
+                <option value="start_loop" {% if playback_trigger == 'manual' or playback_trigger == 'start_loop' or playback_trigger == 'pair_simultaneous' %}selected{% endif %}>Al inicio del bucle</option>
                 {% if has_wall_passes %}
                 <option value="before_wall_pass" {% if playback_trigger == 'before_wall_pass' %}selected{% endif %}>Antes de los recorridos</option>
                 {% endif %}

@@ -83,6 +83,10 @@ class ScreenCategory(models.Model):
     # Fondo para pantallas de esta categoría
     bg_color = models.CharField("Color de fondo", max_length=20, default="#05080f")
     bg_image = models.ImageField("Imagen de fondo", blank=True, upload_to=category_bg_upload_path)
+    # Bucle maestro por categoria: reloj unico para contenido + secundarios.
+    loop_origin_at = models.DateTimeField("Origen del bucle", null=True, blank=True)
+    loop_start_order = models.CharField("Orden inicio de vuelta", max_length=60, default="composition,wall_start", blank=True)
+    loop_end_order = models.CharField("Orden fin de vuelta", max_length=60, default="wall_end,composition", blank=True)
 
     class Meta:
         verbose_name = "Categoría de pantallas"
@@ -358,6 +362,11 @@ class WallPass(models.Model):
         default=0,
         help_text="Solo para el modo Siempre: 0 = bucle continuo; otro valor = pausa entre pasadas.",
         verbose_name="Mostrar cada (segundos)",
+    )
+    pause_during_sequence = models.BooleanField(
+        "Pausar durante bloques secuenciales",
+        default=True,
+        help_text="Solo para el modo Siempre: si est� activo, el overlay se pausa mientras corre una composici�n o un recorrido secuencial.",
     )
     order = models.PositiveIntegerField(default=0, verbose_name="Orden")
     created_at = models.DateTimeField(auto_now_add=True)

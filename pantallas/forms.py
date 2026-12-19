@@ -238,6 +238,7 @@ class WallPassForm(forms.ModelForm):
         model = WallPass
         fields = [
             "kind", "text", "image", "style", "timing", "direction", "lane", "active",
+            "interval_seconds", "pause_during_sequence",
             "text_color", "text_container", "container_bg_color", "container_border_color",
             "effect_enabled", "effect_colors", "effect_intensity",
         ]
@@ -283,6 +284,8 @@ class WallPassForm(forms.ModelForm):
                 "id": "passEffectIntensity",
                 "class": "range-input",
             }),
+            "interval_seconds": forms.NumberInput(attrs={"class": "input", "min": "0", "max": "3600", "step": "1", "id": "passIntervalSeconds"}),
+            "pause_during_sequence": forms.CheckboxInput(attrs={"id": "passPauseDuringSequence"}),
         }
 
     def __init__(self, *args, **kwargs):

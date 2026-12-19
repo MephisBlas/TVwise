@@ -50,6 +50,7 @@ urlpatterns = [
     path("categorias/<int:pk>/editar/", views.category_edit, name="category_edit"),
     path("categorias/<int:pk>/eliminar/", views.category_delete, name="category_delete"),
     path("categorias/<int:pk>/recorrido/", views.category_wall, name="category_wall"),
+    path("categorias/<int:pk>/orden-bucle/", views.category_playback_order, name="category_playback_order"),
     path("categorias/<int:pk>/recorrido/guardar/", views.wall_pass_save, name="wall_pass_save"),
     path("categorias/<int:pk>/composicion/", views.category_composition, name="category_composition"),
     path("categorias/<int:pk>/composicion/subir/", views.category_composition_upload, name="category_composition_upload"),
