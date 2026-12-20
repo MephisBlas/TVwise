@@ -618,6 +618,40 @@ def category_composition_asset_delete(request, pk, asset_id):
 
 @login_required
 @require_POST
+def category_composition_assets_delete(request, pk):
+    category = get_object_or_404(ScreenCategory, pk=pk)
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except Exception:
+        payload = {}
+    ids = payload.get("ids") or []
+    if not isinstance(ids, list):
+        return JsonResponse({"ok": False, "error": "Lista inv?lida."}, status=400)
+    deleted = 0
+    for raw in ids[:200]:
+        try:
+            aid = int(raw)
+        except Exception:
+            continue
+        asset = CompositionAsset.objects.filter(pk=aid, category=category).first()
+        if not asset:
+            continue
+        storage = asset.file.storage if asset.file else None
+        file_name = asset.file.name if asset.file else ""
+        CompositionItem.objects.filter(asset=asset).delete()
+        WallComposition.objects.filter(background_asset=asset).update(background_asset=None)
+        asset.delete()
+        deleted += 1
+        if storage and file_name:
+            try:
+                storage.delete(file_name)
+            except Exception:
+                pass
+    return JsonResponse({"ok": True, "deleted": deleted})
+
+
+@login_required
+@require_POST
 def category_composition_save(request, pk):
     category = get_object_or_404(ScreenCategory, pk=pk)
     try:
@@ -689,7 +723,7 @@ def category_composition_save(request, pk):
         if fit not in ("cover", "contain", "fill"):
             fit = "cover"
         anim = it.get("animation") or "none"
-        if anim not in {c[0] for c in CompositionItem.ANIMATION_CHOICES}:
+        if anim not in {c[0] for c in CompositionItem.ANIM_CHOICES}:
             anim = "none"
         CompositionItem.objects.create(
             composition=comp,
@@ -713,7 +747,55 @@ def category_composition_save(request, pk):
             duration_seconds=_int(it.get("duration_seconds", 10), 10, 3, 300),
             order=idx,
         )
-    return JsonResponse({"ok": True, "id": comp.id, "name": comp.name})
+
+    # Activar de inmediato al guardar solo si tiene contenido visible.
+    # (evita dejar pantallas en negro al guardar una composici?n vac?a)
+    has_items = comp.items.exists()
+    has_bg = bool(comp.background_asset_id)
+    should_activate = has_items or has_bg
+
+    live_payload = {}
+    try:
+        now = timezone.now()
+        state, _ = CompositionLiveState.objects.get_or_create(category=category)
+        if should_activate:
+            state.composition = comp
+            state.mode = comp.mode
+            state.trigger = comp.playback_trigger
+            if state.trigger == CompositionLiveState.TRIGGER_MANUAL:
+                from datetime import timedelta
+                state.started_at = now
+                state.ends_at = now + timedelta(seconds=comp.duration_seconds)
+            else:
+                state.started_at = now
+                state.ends_at = None
+            state.save()
+            live_payload = {
+                "trigger": state.trigger,
+                "started_at_ms": int(state.started_at.timestamp() * 1000),
+                "seconds": comp.duration_seconds,
+                "ends_at_ms": int(state.ends_at.timestamp() * 1000) if state.ends_at else None,
+                "activated": True,
+            }
+        else:
+            # Si se guard? vac?a y era la activa, desactivarla para no tapar el bucle.
+            if state.composition_id == comp.id:
+                state.composition = None
+                state.mode = ""
+                state.trigger = CompositionLiveState.TRIGGER_MANUAL
+                state.started_at = None
+                state.ends_at = None
+                state.save()
+            live_payload = {"activated": False}
+    except Exception:
+        pass
+
+    return JsonResponse({
+        "ok": True,
+        "id": comp.id,
+        "name": comp.name,
+        **live_payload,
+    })
 
 
 @login_required
@@ -1296,6 +1378,7 @@ def _build_playback_schedule(category, composition_payload, live_state):
     }
 
 
+@never_cache
 def playlist_json(request, code):
     screen = get_object_or_404(Screen.objects.select_related("category"), code=code)
     token = request.GET.get("t")
@@ -1465,6 +1548,7 @@ def playlist_json(request, code):
         "items": data,
     })
 
+@never_cache
 def playlist_version(request, code):
     screen = get_object_or_404(Screen.objects.select_related("category"), code=code)
     token = request.GET.get("t")

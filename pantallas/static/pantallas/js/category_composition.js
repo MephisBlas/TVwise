@@ -11,6 +11,7 @@
   const DELETE_URL = cfg.deleteUrl || '';
   const UPLOAD_URL = cfg.uploadUrl || '';
   const ASSET_DELETE_URL = cfg.assetDeleteUrl || '';
+  const ASSETS_DELETE_URL = cfg.assetsDeleteUrl || '';
   const CSRF = cfg.csrf || '';
   let MEDIA = [];
   let current = null;
@@ -71,6 +72,8 @@
     items: (current && current.items ? current.items : []).map(normalizeItem),
     selectedMediaId: null,
     selectedItemId: null,
+    selectedAssetIds: [],
+    selectMode: false,
     filter: 'all',
     targetSlot: 'all_1234',
     previewPlay: true,
@@ -109,6 +112,8 @@
   const defaultFitEl = document.getElementById('defaultFit');
   const assetUpload = document.getElementById('assetUpload');
   const btnUpload = document.getElementById('btnUpload');
+  const btnSelectAssets = document.getElementById('btnSelectAssets');
+  const btnDeleteAssets = document.getElementById('btnDeleteAssets');
   const compBarNote = document.getElementById('compBarNote');
 
   const inspName = document.getElementById('inspName');
@@ -1101,8 +1106,21 @@
       }
       syncDeleteButton();
       try { history.replaceState(null, '', window.location.pathname + '?comp=' + data.id); } catch (e) {}
-      setStatus('Composición guardada.', 'ok');
-      if (compBarNote) compBarNote.textContent = 'Composición guardada: ' + (state.name || '');
+      const trig = data.trigger || (triggerEl ? triggerEl.value : 'manual');
+      if (data.activated === false) {
+        setStatus('Composici?n guardada. Agrega al menos una capa para reproducirla en pantallas.', 'warn');
+        if (compBarNote) compBarNote.textContent = 'Composici?n guardada (sin capas): ' + (state.name || '');
+      } else if (trig === 'manual' && data.started_at_ms) {
+        setStatus('Composici?n guardada y reproduci?ndose en pantallas (' + (data.seconds || 10) + ' s).', 'ok');
+        if (compBarNote) compBarNote.textContent = 'Composici?n activa: ' + (state.name || '');
+      } else if (data.trigger) {
+        const tlabel = (typeof TRIGGER_LABELS !== 'undefined' && TRIGGER_LABELS[trig]) ? TRIGGER_LABELS[trig] : trig;
+        setStatus('Composici?n guardada y activada: ' + tlabel + '.', 'ok');
+        if (compBarNote) compBarNote.textContent = 'Composici?n activa: ' + (state.name || '');
+      } else {
+        setStatus('Composici?n guardada.', 'ok');
+        if (compBarNote) compBarNote.textContent = 'Composici?n guardada: ' + (state.name || '');
+      }
       return data;
     } catch (err) {
       setStatus('Error de conexión al guardar.', 'err');
@@ -1343,6 +1361,82 @@
     if (it && inspResolution) inspResolution.textContent = itemResolutionLabel(it);
   }
 
+  function isAssetSelected(id) {
+    return (state.selectedAssetIds || []).some(function (x) { return String(x) === String(id); });
+  }
+
+  function syncAssetSelectionUi() {
+    const count = (state.selectedAssetIds || []).length;
+    if (btnSelectAssets) {
+      btnSelectAssets.textContent = state.selectMode ? 'Cancelar selecci?n' : 'Seleccionar';
+      btnSelectAssets.classList.toggle('active', !!state.selectMode);
+    }
+    if (btnDeleteAssets) {
+      btnDeleteAssets.style.display = (state.selectMode && count > 0) ? '' : 'none';
+      btnDeleteAssets.textContent = count > 0 ? ('Eliminar seleccionados (' + count + ')') : 'Eliminar seleccionados';
+    }
+  }
+
+  function toggleAssetSelection(id) {
+    const sid = String(id);
+    const list = Array.isArray(state.selectedAssetIds) ? state.selectedAssetIds.slice() : [];
+    const idx = list.findIndex(function (x) { return String(x) === sid; });
+    if (idx >= 0) list.splice(idx, 1); else list.push(id);
+    state.selectedAssetIds = list;
+    syncAssetSelectionUi();
+  }
+
+  function clearAssetSelection() {
+    state.selectedAssetIds = [];
+    syncAssetSelectionUi();
+  }
+
+  async function deleteSelectedAssets() {
+    const ids = (state.selectedAssetIds || []).slice();
+    if (!ids.length) return;
+    if (!window.confirm('?Eliminar ' + ids.length + ' archivo(s) seleccionado(s)? Tambi?n se quitar?n de las capas y fondos que los usen.')) return;
+    setStatus('Eliminando archivos...', '');
+    try {
+      const res = await fetch(ASSETS_DELETE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+        body: JSON.stringify({ ids: ids })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setStatus(data.error || 'No se pudieron eliminar los archivos.', 'err');
+        return;
+      }
+      const idSet = {};
+      ids.forEach(function (id) { idSet[String(id)] = true; });
+      MEDIA = MEDIA.filter(function (m) { return !idSet[String(m.id)]; });
+      state.items = state.items.filter(function (it) { return !idSet[String(it.asset_id)]; });
+      if (state.selectedItemId && !state.items.some(function (it) { return it.localId === state.selectedItemId; })) {
+        state.selectedItemId = null;
+      }
+      if (state.selectedMediaId != null && idSet[String(state.selectedMediaId)]) {
+        state.selectedMediaId = null;
+      }
+      let bgChanged = false;
+      if (state.backgroundAssetId != null && idSet[String(state.backgroundAssetId)]) {
+        state.backgroundAssetId = null;
+        state.backgroundUrl = '';
+        applyBackground();
+        bgChanged = true;
+      }
+      clearAssetSelection();
+      renderAll();
+      syncInspector();
+      if (bgModal && !bgModal.hidden) {
+        renderBgGrid();
+        if (bgChanged) setBgModalStatus('La imagen de fondo fue eliminada.');
+      }
+      setStatus((data.deleted || ids.length) + ' archivo(s) eliminado(s).', 'ok');
+    } catch (err) {
+      setStatus('Error de conexi?n al eliminar.', 'err');
+    }
+  }
+
   function renderMedia() {
     const list = MEDIA.filter(function (m) {
       return state.filter === 'all' ? true : m.type === state.filter;
@@ -1359,14 +1453,17 @@
       el.title = 'Arrastra este archivo a una pantalla o haz doble clic para agregarlo';
       el.draggable = true;
       const thumb = m.type === 'video'
-        ? '<video src="' + esc(m.url) + '" muted preload="metadata" draggable="false"></video>'
+        ? '<video src="' + esc(m.url) + '" muted preload="none" draggable="false"></video>'
         : '<img src="' + esc(m.url) + '" alt="' + esc(m.title) + '" loading="lazy" draggable="false">';
       const resShort = mediaResolutionShort(m);
+            const selectedForDelete = isAssetSelected(m.id);
+      if (selectedForDelete) el.classList.add('is-selected-delete');
       el.innerHTML =
         '<div class="gthumb">' + thumb +
           '<span class="gtype">' + (m.type === 'video' ? 'VIDEO' : 'IMAGEN') + '</span>' +
           '<span class="gres" data-res-id="' + m.id + '"' + (resShort ? '' : ' hidden') + '>' + esc(resShort) + '</span>' +
-          '<button type="button" class="gdel" data-gdel title="Eliminar de la galería" aria-label="Eliminar archivo" draggable="false">×</button>' +
+          '<label class="gselect" title="Seleccionar para eliminar"' + (state.selectMode ? '' : ' style="display:none;"') + '><input type="checkbox" data-gsel' + (selectedForDelete ? ' checked' : '') + '></label>' +
+          '<button type="button" class="gdel" data-gdel title="Eliminar de la galer?a" aria-label="Eliminar archivo" draggable="false">?</button>' +
         '</div>' +
         '<div class="gname" title="' + esc(m.title) + '">' + esc(m.title) + '</div>';
       const delBtn = el.querySelector('[data-gdel]');
@@ -1380,13 +1477,30 @@
           deleteAsset(m);
         });
       }
+      const selCb = el.querySelector('[data-gsel]');
+      if (selCb) {
+        selCb.addEventListener('click', function (e) { e.stopPropagation(); });
+        selCb.addEventListener('change', function (e) {
+          e.stopPropagation();
+          toggleAssetSelection(m.id);
+          el.classList.toggle('is-selected-delete', isAssetSelected(m.id));
+        });
+      }
       el.onclick = function () {
+        if (state.selectMode) {
+          toggleAssetSelection(m.id);
+          const cb = el.querySelector('[data-gsel]');
+          if (cb) cb.checked = isAssetSelected(m.id);
+          el.classList.toggle('is-selected-delete', isAssetSelected(m.id));
+          return;
+        }
         state.selectedMediaId = m.id;
         Array.from(mediaList.children).forEach(function (child) {
           child.classList.toggle('selected', child === el);
         });
       };
       el.ondblclick = function () {
+        if (state.selectMode) return;
         state.selectedMediaId = m.id;
         Array.from(mediaList.children).forEach(function (child) {
           child.classList.toggle('selected', child === el);
@@ -1414,6 +1528,7 @@
       if (mediaEl) attachMediaDimDetection(mediaEl, m);
     });
     refreshResolutionUI();
+    syncAssetSelectionUi();
   }
 
   function attachMediaDimDetection(el, m) {
@@ -1480,10 +1595,15 @@
     });
   }
 
+  let _uploading = false;
   async function uploadFiles(files) {
+    if (_uploading) return;
     if (!files || !files.length) return;
+    const list = Array.from(files);
+    if (!list.length) return;
+    _uploading = true;
     const fd = new FormData();
-    Array.from(files).forEach(function (f) { fd.append('files', f, f.name); });
+    list.forEach(function (f) { fd.append('files', f, f.name); });
     setStatus('Subiendo archivos...', '');
     try {
       const res = await fetch(UPLOAD_URL, {
@@ -1497,7 +1617,11 @@
         return;
       }
       const added = data.items || data.media || [];
-      added.forEach(function (m) { MEDIA.push(m); });
+      added.forEach(function (m) {
+        if (!MEDIA.some(function (x) { return String(x.id) === String(m.id); })) {
+          MEDIA.push(m);
+        }
+      });
       renderMedia();
       if (state.pickUploadedAsBackground && added.length) {
         const firstImage = added.find(function (m) { return m.type !== 'video'; });
@@ -1516,7 +1640,9 @@
       }
       setStatus(added.length + ' archivo' + (added.length === 1 ? '' : 's') + ' subido' + (added.length === 1 ? '' : 's') + '.', 'ok');
     } catch (err) {
-      setStatus('Error de conexión al subir.', 'err');
+      setStatus('Error de conexi?n al subir.', 'err');
+    } finally {
+      _uploading = false;
     }
   }
 
@@ -1607,10 +1733,22 @@
       btnUpload.addEventListener('click', function () { assetUpload.click(); });
       assetUpload.addEventListener('change', function () {
         const files = assetUpload.files;
+        if (!files || !files.length) return;
         uploadFiles(files).finally(function () {
           assetUpload.value = '';
         });
       });
+    }
+    if (btnSelectAssets) {
+      btnSelectAssets.addEventListener('click', function () {
+        state.selectMode = !state.selectMode;
+        if (!state.selectMode) clearAssetSelection();
+        renderMedia();
+        syncAssetSelectionUi();
+      });
+    }
+    if (btnDeleteAssets) {
+      btnDeleteAssets.addEventListener('click', function () { deleteSelectedAssets(); });
     }
 
     document.querySelectorAll('[data-filter]').forEach(function (chip) {

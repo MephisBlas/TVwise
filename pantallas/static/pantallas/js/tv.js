@@ -204,7 +204,7 @@
 
     function compositionDomKey(comp) {
         if (!comp) return '';
-        return [comp.composition_id || '', comp.name || '', comp.mode || '', comp.background_color || '',
+        return [comp.composition_id || comp.id || '', comp.name || '', comp.mode || '', comp.background_color || '',
                 comp.background_url || '', comp.started_at_ms || '', comp.ends_at_ms || '', comp.trigger || '',
                 (comp.items || []).map(function (it) {
                     return [it.asset_id || it.media_id, it.slot, it.x_pct, it.y_pct, it.w_pct, it.h_pct, it.fit, it.opacity,
@@ -219,6 +219,8 @@
         layer.style.backgroundColor = 'transparent';
         layer.style.backgroundImage = 'none';
         layer.style.opacity = '0';
+        layer.classList.remove('active');
+        layer.style.display = 'none';
         layer.querySelectorAll('video').forEach(function (v) {
             try { v.pause(); } catch (e) {}
             try { v.removeAttribute('src'); v.load(); } catch (e) {}
@@ -263,8 +265,9 @@
         }
         var key = compositionDomKey(comp);
         if (compositionState.active && compositionState.key === key) return true;
-        compositionState.key = key;
         hideCompositionDom();
+        compositionState.key = key;
+        compositionState.active = true;
         layer.style.backgroundColor = comp.background_color || '#000000';
         if (comp.background_url) {
             layer.style.backgroundImage = "url('" + String(comp.background_url).replace(/'/g, '%27') + "')";
@@ -272,12 +275,47 @@
             layer.style.backgroundPosition = 'center';
             layer.style.backgroundRepeat = 'no-repeat';
         }
+        var groupIndex = Math.max(0, parseInt(comp.group_index || 0, 10) || 0);
+        var groupSize = Math.max(1, parseInt(comp.group_size || 1, 10) || 1);
+        function groupInfoForSlot(slot) {
+            if (slot === 'all_1234') return { start: 0, count: 4 };
+            if (slot === 'pair_12') return { start: 0, count: 2 };
+            if (slot === 'pair_34') return { start: 2, count: 2 };
+            if (slot === 'screen_5') return { start: 4, count: 1 };
+            var m = /^screen_(\d+)$/.exec(slot || '');
+            if (m) return { start: Math.max(0, parseInt(m[1], 10) - 1), count: 1 };
+            return { start: 0, count: 1 };
+        }
         var items = comp.items || [];
+        var pending = 0;
+        var shown = false;
+        function showLayer() {
+            if (shown) return;
+            shown = true;
+            compositionState.active = true;
+            layer.classList.add('active');
+            layer.style.display = 'block';
+            layer.style.opacity = '1';
+        }
+        function doneOne() {
+            pending -= 1;
+            if (pending <= 0) showLayer();
+        }
         for (var i = 0; i < items.length; i++) {
-            var it = items[i];
-            if (!it || !it.url) continue;
-            var mediaType = it.media_type || 'image';
+            var raw = items[i];
+            if (!raw || !raw.url) continue;
+            var info = groupInfoForSlot(raw.slot || '');
+            var localIndex = groupIndex - info.start;
+            if (localIndex < 0 || localIndex >= info.count) continue;
+            // Coords en % de una pantalla (100 = 1 pantalla). Se desplaza por pantalla del grupo.
+            var it = Object.assign({}, raw);
+            it.x_pct = (parseFloat(raw.x_pct) || 0) - (localIndex * 100);
+            it.y_pct = parseFloat(raw.y_pct) || 0;
+            it.w_pct = parseFloat(raw.w_pct) || 100;
+            it.h_pct = parseFloat(raw.h_pct) || 100;
+            var mediaType = it.media_type || it.type || 'image';
             if (mediaType === 'video') {
+                pending += 1;
                 var v = document.createElement('video');
                 applyCompositionMediaStyle(v, it);
                 v.autoplay = true;
@@ -291,19 +329,48 @@
                 v.setAttribute('playsinline', '');
                 v.setAttribute('webkit-playsinline', '');
                 v.setAttribute('preload', 'auto');
+                var onReady = (function (vv) {
+                    var fired = false;
+                    return function () {
+                        if (fired) return;
+                        fired = true;
+                        vv.removeEventListener('loadeddata', onReady);
+                        vv.removeEventListener('canplay', onReady);
+                        vv.removeEventListener('error', onReady);
+                        doneOne();
+                    };
+                })(v);
+                v.addEventListener('loadeddata', onReady);
+                v.addEventListener('canplay', onReady);
+                v.addEventListener('error', onReady);
+                setTimeout(onReady, 2500);
                 v.src = it.url;
                 layer.appendChild(v);
                 try { var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
             } else {
+                pending += 1;
                 var img = document.createElement('img');
                 applyCompositionMediaStyle(img, it);
+                var onImgReady = (function (im) {
+                    var fired = false;
+                    return function () {
+                        if (fired) return;
+                        fired = true;
+                        im.removeEventListener('load', onImgReady);
+                        im.removeEventListener('error', onImgReady);
+                        doneOne();
+                    };
+                })(img);
+                img.addEventListener('load', onImgReady);
+                img.addEventListener('error', onImgReady);
+                setTimeout(onImgReady, 2000);
                 img.src = it.url;
                 img.alt = it.title || '';
                 layer.appendChild(img);
             }
         }
-        compositionState.active = true;
-        layer.style.opacity = '1';
+        // Mostrar de inmediato (el guard de key evita reconstrucciones/parpadeo).
+        showLayer();
         return true;
     }
 

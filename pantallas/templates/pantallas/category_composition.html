@@ -119,6 +119,8 @@
         <div class="upload-row">
           <input id="assetUpload" class="is-hidden" type="file" accept="image/*,video/*" multiple>
           <button class="btn small secondary" type="button" id="btnUpload">{% icon "plus" %} Subir archivo</button>
+          <button class="btn small secondary" type="button" id="btnSelectAssets">Seleccionar</button>
+          <button class="btn small danger" type="button" id="btnDeleteAssets" style="display:none;">Eliminar seleccionados</button>
           <span class="gallery-count" id="galleryCount"></span>
         </div>
         <div class="gallery" id="mediaList"></div>
@@ -387,8 +389,8 @@
 {% block extra_js %}
 {{ media_json|json_script:"compositionMediaData" }}
 {{ current_json|json_script:"compositionCurrentData" }}
-<script id="compositionConfig" type="application/json">{"saveUrl": "{% url 'pantallas:category_composition_save' category.pk %}", "launchUrl": "{% url 'pantallas:category_composition_launch' category.pk %}", "stopUrl": "{% url 'pantallas:category_composition_stop' category.pk %}", "deleteUrl": "{% url 'pantallas:category_composition_delete' category.pk %}", "uploadUrl": "{% url 'pantallas:category_composition_upload' category.pk %}", "assetDeleteUrl": "{% url 'pantallas:category_composition_asset_delete' category.pk 0 %}", "csrf": "{{ csrf_token }}"}</script>
-<script src="{% static 'pantallas/js/category_composition.js' %}?v=2"></script>
+<script id="compositionConfig" type="application/json">{"saveUrl": "{% url 'pantallas:category_composition_save' category.pk %}", "launchUrl": "{% url 'pantallas:category_composition_launch' category.pk %}", "stopUrl": "{% url 'pantallas:category_composition_stop' category.pk %}", "deleteUrl": "{% url 'pantallas:category_composition_delete' category.pk %}", "uploadUrl": "{% url 'pantallas:category_composition_upload' category.pk %}", "assetDeleteUrl": "{% url 'pantallas:category_composition_asset_delete' category.pk 0 %}", "assetsDeleteUrl": "{% url 'pantallas:category_composition_assets_delete' category.pk %}", "csrf": "{{ csrf_token }}"}</script>
+<script src="{% static 'pantallas/js/category_composition.js' %}?v=5"></script>
 {% endblock %}
 
 {% endblock %}

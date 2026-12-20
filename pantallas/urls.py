@@ -59,6 +59,11 @@ urlpatterns = [
         views.category_composition_asset_delete,
         name="category_composition_asset_delete",
     ),
+    path(
+        "categorias/<int:pk>/composicion/archivos/eliminar/",
+        views.category_composition_assets_delete,
+        name="category_composition_assets_delete",
+    ),
     path("categorias/<int:pk>/composicion/guardar/", views.category_composition_save, name="category_composition_save"),
     path("categorias/<int:pk>/composicion/lanzar/", views.category_composition_launch, name="category_composition_launch"),
     path("categorias/<int:pk>/composicion/detener/", views.category_composition_stop, name="category_composition_stop"),
