@@ -1287,3 +1287,54 @@ body.dragging-active * { cursor: grabbing !important; }
 .insp-color { width:42px; height:34px; padding:2px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; }
 .insp-sliders-spaced { margin-top: 12px; }
 .insp-slider-end { display:flex; align-items:flex-end; }
+
+/* Preview continuo (alineado para splits panorámicos) */
+.screens-grid {
+  gap: 0;
+  background: #111;
+  border: 2px solid #2c2c2c;
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: inset 0 0 16px rgba(0,0,0,.65), 0 6px 14px -8px rgba(0,0,0,.75);
+}
+.screen {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  gap: 6px;
+  box-shadow: none;
+  min-width: 0;
+}
+.screen-label { padding: 0 0 0 2px; color: #d1d5db; }
+.screen-label .n {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #e11d48;
+  color: #fff;
+}
+.screen-label .name { color: #f3f4f6; }
+.screen-label .tv-status { background: #22c55e; }
+.screen .slot {
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+}
+.screen:first-child .slot { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+.screen:last-child .slot { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+.screen.drag-over .slot {
+  outline: 2px solid #e11d48;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px rgba(225,29,72,.35);
+}
+
+/* Fix: evitar que resets globales (max-width:100%) rompan el split en preview */
+.placed img,
+.placed video,
+.placed .comp-media,
+.pv-item .comp-media {
+  display: block;
+  max-width: none;
+  max-height: none;
+}

@@ -1,4 +1,5 @@
 import os
+import io
 import uuid
 from django.db import models
 from django.conf import settings
@@ -34,33 +35,67 @@ def thumb_upload_path(instance, filename):
 
 def apply_background_removal(image_file, tolerance=30):
     """
-    Elimina el fondo de una imagen basándose en el color de la esquina superior izquierda.
-    tolerance: 0-255, qué tan diferente debe ser un píxel para no considerarse "fondo".
+    Elimina el fondo de una imagen basandose en el color de la esquina superior izquierda.
+    tolerance: 0-255, que tan diferente debe ser un pixel para no considerarse "fondo".
+    Devuelve un archivo nombrado (WEBP para imagenes estaticas, GIF si era animado).
     """
+    from django.core.files.base import ContentFile
     try:
         image_file.seek(0)
-        img = Image.open(image_file)
-        img = img.convert("RGBA")
-        pixels = img.load()
-        w, h = img.size
+        raw = image_file.read()
+        # Liberar handle de disco (Windows) pero mantener contenido legible para Django.
+        try:
+            if hasattr(image_file, "path"):
+                image_file.close()
+                image_file.file = io.BytesIO(raw)
+                image_file.seek(0)
+        except Exception:
+            pass
+        img = Image.open(io.BytesIO(raw))
+        img.load()
+        fmt = (img.format or "").upper()
+        original_name = os.path.splitext(os.path.basename(getattr(image_file, "name", "image") or "image"))[0] or "image"
+        is_animated_gif = bool(getattr(img, "is_animated", False)) and ((getattr(image_file, "name", "") or "").lower().endswith(".gif") or fmt == "GIF")
 
-        # Color de referencia: esquina superior izquierda
-        bg_color = pixels[0, 0][:3]
+        def remove_bg_frame(frame, tol):
+            frame = frame.convert("RGBA")
+            pixels = frame.load()
+            w, h = frame.size
+            bg_color = pixels[0, 0][:3]
+            def is_similar(c1, c2, t):
+                return all(abs(a - b) <= t for a, b in zip(c1, c2))
+            for y in range(h):
+                for x in range(w):
+                    r, g, b, a = pixels[x, y]
+                    if is_similar((r, g, b), bg_color, tol):
+                        pixels[x, y] = (0, 0, 0, 0)
+            return frame
 
-        def is_similar(c1, c2, tol):
-            return all(abs(a - b) <= tol for a, b in zip(c1, c2))
+        if is_animated_gif:
+            frames = []
+            durations = []
+            n = getattr(img, "n_frames", 1)
+            for i in range(n):
+                img.seek(i)
+                frames.append(remove_bg_frame(img.copy(), tolerance))
+                durations.append(img.info.get("duration", 100))
+            output = io.BytesIO()
+            frames[0].save(output, format="GIF", save_all=True, append_images=frames[1:], duration=durations, loop=img.info.get("loop", 0), disposal=2, transparency=0)
+            output.seek(0)
+            img.close()
+            return ContentFile(output.read(), name=f"{original_name}.gif")
 
-        for y in range(h):
-            for x in range(w):
-                r, g, b, a = pixels[x, y]
-                if is_similar((r, g, b), bg_color, tolerance):
-                    pixels[x, y] = (0, 0, 0, 0)
-
+        frame = remove_bg_frame(img.copy(), tolerance)
         output = io.BytesIO()
-        img.save(output, format="PNG")
+        frame.save(output, format="WEBP")
         output.seek(0)
-        return output
+        img.close()
+        return ContentFile(output.read(), name=f"{original_name}.webp")
     except Exception:
+        try:
+            image_file.seek(0)
+        except Exception:
+            pass
         return image_file
 
 
@@ -113,9 +148,21 @@ class ScreenCategory(models.Model):
     @property
     def bg_image_url(self):
         try:
-            return self.bg_image.url
+            url = self.bg_image.url
         except Exception:
             return ""
+        updated = getattr(self, "updated_at", None)
+        if updated:
+            sep = "&" if "?" in url else "?"
+            return f"{url}{sep}v={int(updated.timestamp())}"
+        # fallback: mtime
+        try:
+            import os
+            mtime = int(os.path.getmtime(self.bg_image.path))
+            sep = "&" if "?" in url else "?"
+            return f"{url}{sep}v={mtime}"
+        except Exception:
+            return url
 
     DEFAULT_BG_COLOR = "#05080f"
 
@@ -425,9 +472,14 @@ class WallPass(models.Model):
     @property
     def image_url(self):
         try:
-            return self.image.url
+            url = self.image.url
         except Exception:
             return ""
+        updated = getattr(self, "updated_at", None)
+        if updated:
+            sep = "&" if "?" in url else "?"
+            return f"{url}{sep}v={int(updated.timestamp())}"
+        return url
 
 
 COMPOSITION_TRIGGER_CHOICES = [

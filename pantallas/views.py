@@ -1,4 +1,5 @@
 import json
+import io
 import os
 import re
 from hashlib import sha1
@@ -7,7 +8,7 @@ from django.db.models import F
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, JsonResponse, Http404
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
@@ -54,14 +55,12 @@ def dashboard(request):
     })
 
 
-@login_required
 def health_check(request):
     return JsonResponse({"status": "ok"})
 
 
-@login_required
 def favicon(request):
-    return HttpResponse("", content_type="image/x-icon")
+    return HttpResponse(status=204)
 
 
 @login_required
@@ -246,6 +245,9 @@ def wall_pass_save(request, pk):
             from .models import apply_background_removal
             obj.image = apply_background_removal(obj.image)
         obj.save()
+        if not category.sync_enabled:
+            category.sync_enabled = True
+            category.save(update_fields=["sync_enabled"])
         return redirect("pantallas:category_wall", pk=category.pk)
 
     passes = list(category.wall_passes.all().order_by("order", "id"))
@@ -511,8 +513,8 @@ def category_composition(request, pk):
         "has_wall_passes": bool(wall_passes),
         "playback_trigger": playback_trigger,
         "live_state": live_state,
-        "current_json": json.dumps(current_payload) if current_payload else "null",
-        "media_json": json.dumps(media_payload),
+        "current_json": current_payload,
+        "media_json": media_payload,
     })
 
 
@@ -530,7 +532,8 @@ def _composition_image_dimensions(upload):
         return 0, 0
     try:
         upload.seek(0)
-        img = Image.open(upload)
+        raw = upload.read()
+        img = Image.open(io.BytesIO(raw))
         width, height = img.size
         try:
             img.close()
@@ -808,9 +811,28 @@ def category_background_save(request, pk):
     category = get_object_or_404(ScreenCategory, pk=pk)
     form = CategoryBackgroundForm(request.POST, request.FILES, instance=category)
     if form.is_valid():
-        form.save()
-        return JsonResponse({"ok": True, "bg_color": category.bg_color, "bg_image_url": category.bg_image_url})
-    return JsonResponse({"ok": False, "error": "Datos inválidos"}, status=400)
+        obj = form.save(commit=False)
+        remove_bg = bool(form.cleaned_data.get("remove_bg_image"))
+        if remove_bg and obj.bg_image:
+            obj.bg_image.delete(save=False)
+            obj.bg_image = None
+        obj.save()
+        return redirect("pantallas:category_wall", pk=category.pk)
+
+    # Renderizar la vista de recorrido con errores de fondo
+    passes = list(category.wall_passes.all().order_by("order", "id"))
+    next_order = category.wall_passes.order_by("-order").values_list("order", flat=True).first()
+    next_order = (next_order or 0) + 1
+    return render(request, "pantallas/category_wall.html", {
+        "category": category,
+        "passes": passes,
+        "editing": None,
+        "form": WallPassForm(),
+        "next_order": next_order,
+        "loop_start_order": category.loop_start_order or "composition,wall_start",
+        "loop_end_order": category.loop_end_order or "wall_end,composition",
+        "background_form": form,
+    })
 
 
 @login_required
@@ -922,7 +944,16 @@ def screen_edit(request, pk):
 @require_POST
 def screen_delete(request, pk):
     screen = get_object_or_404(Screen, pk=pk)
+    candidates = list(MediaItem.objects.filter(screens=screen).distinct())
     screen.delete()
+    for item in candidates:
+        if not item.screens.exists():
+            if item.file:
+                try:
+                    item.file.delete(save=False)
+                except Exception:
+                    pass
+            item.delete()
     return redirect("pantallas:dashboard")
 
 
@@ -1042,8 +1073,25 @@ def media_toggle(request, pk):
 @require_POST
 def media_delete(request, pk):
     item = get_object_or_404(MediaItem, pk=pk)
+    screen_pk = request.POST.get("screen_pk")
+    next_screen = None
+    if screen_pk:
+        try:
+            next_screen = item.screens.get(pk=int(screen_pk))
+        except (Screen.DoesNotExist, TypeError, ValueError):
+            next_screen = None
+    if next_screen is not None:
+        item.screens.remove(next_screen)
+        if not item.screens.exists():
+            item.delete()
+        return redirect("pantallas:screen_detail", pk=next_screen.pk)
+
+    # Sin screen_pk: eliminar por completo (uso admin/legacy)
     item.delete()
-    return JsonResponse({"ok": True})
+    next_url = request.POST.get("next")
+    if next_url and next_url.startswith("/"):
+        return redirect(next_url)
+    return redirect("pantallas:dashboard")
 
 
 @never_cache
@@ -1052,7 +1100,7 @@ def tv_view(request, code):
     screen = get_object_or_404(Screen.objects.select_related("category"), code=code)
     token = request.GET.get("t") or request.GET.get("token")
     if token != screen.access_token:
-        return HttpResponse("Token inválido", status=403)
+        raise Http404()
 
     items = list(MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id"))
     data = []
@@ -1252,7 +1300,7 @@ def playlist_json(request, code):
     screen = get_object_or_404(Screen.objects.select_related("category"), code=code)
     token = request.GET.get("t")
     if token != screen.access_token:
-        return JsonResponse({"error": "Token inválido"}, status=403)
+        raise Http404()
 
     active_playlist_items = MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id")
     data = []
@@ -1421,7 +1469,7 @@ def playlist_version(request, code):
     screen = get_object_or_404(Screen.objects.select_related("category"), code=code)
     token = request.GET.get("t")
     if token != screen.access_token:
-        return JsonResponse({"error": "Token inválido"}, status=403)
+        raise Http404()
 
     items = MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id")
 
@@ -1452,9 +1500,10 @@ def _build_playlist_version(items, screen=None):
         for p in category.wall_passes.order_by("order", "id"):
             parts.append(
                 f"wall:{p.id}:{p.updated_at.isoformat()}:{int(bool(p.active))}:{p.order}:"
-                f"{p.timing}:{p.duration_ms}"
+                f"{p.timing}:{p.duration_ms}:{getattr(p,'interval_seconds',0)}:{int(bool(getattr(p,'pause_during_sequence',True)))}"
             )
         parts.append(f"bg:{category.bg_color}:{category.bg_image.name}")
+        parts.append(f"loop:{getattr(category,'loop_start_order','')}:{getattr(category,'loop_end_order','')}:{getattr(category,'loop_origin_at','') or ''}")
         try:
             st = category.composition_live
         except CompositionLiveState.DoesNotExist:

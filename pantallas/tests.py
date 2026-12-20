@@ -88,6 +88,10 @@ class PanelAccessTests(TestCase):
                 self.assertEqual(response.status_code, 302)
                 self.assertTrue(response.url.startswith(login_url))
 
+    @override_settings(
+        ALLOWED_HOSTS=["localhost", "127.0.0.1", "abc-8000.app.github.dev", "testserver"],
+        CSRF_TRUSTED_ORIGINS=["http://localhost:8000", "https://abc-8000.app.github.dev"],
+    )
     def test_csrf_allows_localhost_and_tunnel_origins(self):
         origins = [
             "http://localhost:8000",
@@ -862,7 +866,8 @@ class WallPassTests(TestCase):
             reverse("pantallas:tv_screen", args=[self.tv1.code]) + "?t=" + self.tv1.access_token
         )
         self.assertEqual(tv_page.status_code, 200)
-        self.assertContains(tv_page, "background-image")
+        # El fondo se aplica por JS usando la config/playlist; la URL debe estar en la API.
+        self.assertContains(tv_page, "data-playlist-url")
 
         # Quitar imagen conserva el color.
         removed = self.client.post(bg_url, {"bg_color": "#112233", "remove_bg_image": "1"})

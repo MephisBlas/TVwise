@@ -300,6 +300,14 @@ class WallPassForm(forms.ModelForm):
         self.fields["direction"].choices = list(WallPass.DIRECTION_CHOICES)
         if "effect_intensity" in self.fields:
             self.fields["effect_intensity"].required = False
+        if "interval_seconds" in self.fields:
+            self.fields["interval_seconds"].required = False
+            if not self.is_bound and (self.instance is None or not getattr(self.instance, "pk", None)):
+                self.fields["interval_seconds"].initial = 0
+        if "pause_during_sequence" in self.fields:
+            self.fields["pause_during_sequence"].required = False
+            if not self.is_bound and (self.instance is None or not getattr(self.instance, "pk", None)):
+                self.fields["pause_during_sequence"].initial = True
         for fname in ("style", "speed_ms", "timing", "direction", "lane"):
             self.fields[fname].widget.attrs["form"] = "wallPassForm"
         if self.instance and self.instance.pk:
@@ -308,6 +316,12 @@ class WallPassForm(forms.ModelForm):
             self.fields["speed_ms"].initial = 13000
         if "effect_intensity" in self.fields:
             self.fields["effect_intensity"].initial = getattr(self.instance, "effect_intensity", 70) or 70
+
+    def clean_interval_seconds(self):
+        val = self.cleaned_data.get("interval_seconds")
+        if val in (None, ""):
+            return 0
+        return int(val)
 
     def clean(self):
         cleaned_data = super().clean()
@@ -460,14 +474,14 @@ class CategoryBackgroundForm(forms.ModelForm):
             content_type = (getattr(uploaded, "content_type", "") or "").lower()
             ext = os.path.splitext(getattr(uploaded, "name", "") or "")[1].lower()
             size = getattr(uploaded, "size", None)
-            is_image = ext in ScreenCategory.IMAGE_EXTENSIONS or content_type.startswith("image/")
+            is_image = ext in WallPass.IMAGE_EXTENSIONS or content_type.startswith("image/")
             if not is_image:
                 self.add_error("bg_image", "Formato no compatible. Usa JPG, PNG, WEBP o GIF.")
-            elif ext and ext not in ScreenCategory.IMAGE_EXTENSIONS:
+            elif ext and ext not in WallPass.IMAGE_EXTENSIONS:
                 self.add_error("bg_image", "Formato de imagen no compatible. Usa JPG, PNG, WEBP o GIF.")
             if content_type and not content_type.startswith("image/") and content_type != "application/octet-stream":
                 self.add_error("bg_image", "Formato no compatible. Usa JPG, PNG, WEBP o GIF.")
-            if size and size > ScreenCategory.MAX_BG_IMAGE_SIZE:
+            if size and size > WallPass.MAX_IMAGE_SIZE:
                 self.add_error("bg_image", "La imagen supera el máximo de 10 MB.")
 
         return cleaned_data

@@ -14,10 +14,15 @@
   const CSRF = cfg.csrf || '';
   let MEDIA = [];
   let current = null;
-  try { MEDIA = mediaNode ? JSON.parse(mediaNode.textContent || '[]') : (Array.isArray(cfg.media) ? cfg.media : []); } catch (e) { MEDIA = Array.isArray(cfg.media) ? cfg.media : []; }
+  try {
+    MEDIA = mediaNode ? JSON.parse(mediaNode.textContent || '[]') : (Array.isArray(cfg.media) ? cfg.media : []);
+    if (typeof MEDIA === 'string') { try { MEDIA = JSON.parse(MEDIA); } catch (e2) { MEDIA = []; } }
+    if (!Array.isArray(MEDIA)) MEDIA = [];
+  } catch (e) { MEDIA = Array.isArray(cfg.media) ? cfg.media : []; }
   try {
     const rawCurrent = currentNode ? (currentNode.textContent || 'null').trim() : 'null';
     current = rawCurrent && rawCurrent !== 'null' ? JSON.parse(rawCurrent) : (cfg.current || null);
+    if (typeof current === 'string') { try { current = JSON.parse(current); } catch (e2) { current = null; } }
   } catch (e) { current = cfg.current || null; }
 
   const MODE_LABELS = {
@@ -58,7 +63,7 @@
   const state = {
     id: current ? current.id : null,
     name: current ? current.name : 'Composición nueva',
-    mode: current ? current.mode : 'panoramic_1234',
+    mode: current ? current.mode : 'single',
     duration: current ? current.duration_seconds : 10,
     background: (current && current.background_color) ? current.background_color : '#000000',
     backgroundAssetId: (current && current.background_asset_id) ? current.background_asset_id : null,
@@ -209,6 +214,13 @@
 
   /* Calcula, para cada pantalla que ocupa el item, el rectángulo visible
      (clip) y el rectángulo del media dentro de ese clip. */
+    /* Calcula, para cada pantalla que ocupa el item, el rectangulo visible
+     (clip) y el rectangulo del media dentro de ese clip.
+     Las coords del item (x/y/w/h_pct) estan en % del canvas completo (4 pantallas).
+     Se convierten a coords del grupo antes de partir por pantalla. */
+    /* Calcula, para cada pantalla que ocupa el item, el rectangulo visible
+     (clip) y el rectangulo del media dentro de ese clip.
+     Coords del item en % del GRUPO (0-100 = todo el slot/pair/panoramico). */
   function screenFramesForItem(it) {
     const info = groupInfoForSlot(it.slot);
     if (!info.count) return [];
@@ -553,19 +565,12 @@
             if (isFinite(idx)) {
               var newSlot = dropSlotForScreen(idx);
               if (newSlot && newSlot !== it.slot) {
-                var from = groupInfoForSlot(it.slot);
-                var to = groupInfoForSlot(newSlot);
-                var absX = (from.start * (100 / 4)) + (it.x_pct / 100) * (from.count * (100 / 4));
-                var absW = (it.w_pct / 100) * (from.count * (100 / 4));
-                var toStart = to.start * (100 / 4);
-                var toWidth = to.count * (100 / 4);
-                var newX = ((absX - toStart) / toWidth) * 100;
-                var newW = (absW / toWidth) * 100;
-                newW = clamp(newW, 5, 100);
-                newX = clamp(newX, 0, Math.max(0, 100 - newW));
+                // Al mover a otro grupo, ajustar la capa al grupo destino para evitar desfases.
                 it.slot = newSlot;
-                it.x_pct = newX;
-                it.w_pct = newW;
+                it.x_pct = 0;
+                it.y_pct = 0;
+                it.w_pct = 100;
+                it.h_pct = 100;
                 state.targetSlot = newSlot;
                 setStatus('Capa movida a ' + (SLOT_LABELS[newSlot] || newSlot) + '.', 'ok');
               }
@@ -892,7 +897,23 @@
     syncTargetSlotUI();
   }
 
+  function remapItemsToMode(mode) {
+    state.items.forEach(function (it) {
+      if (slotFitsMode(it.slot, mode)) return;
+      var info = groupInfoForSlot(it.slot);
+      if (mode === 'panoramic_1234') {
+        it.slot = 'all_1234';
+      } else if (mode === 'pairs_12_34') {
+        it.slot = info.start < 2 ? 'pair_12' : 'pair_34';
+      } else {
+        it.slot = 'screen_' + (Math.min(3, info.start) + 1);
+      }
+      it.x_pct = 0; it.y_pct = 0; it.w_pct = 100; it.h_pct = 100;
+    });
+  }
+
   function setMode(mode, keepSlot) {
+    var changed = state.mode !== mode;
     state.mode = mode;
     if (modeEl) modeEl.value = mode;
     if (groupChip) groupChip.textContent = MODE_LABELS[mode] || mode;
@@ -904,7 +925,10 @@
     } else {
       syncTargetSlotUI();
     }
+    if (changed) remapItemsToMode(mode);
     renderCanvas();
+    renderItemsList();
+    syncInspector();
   }
 
   function dropSlotForScreen(idx) {
@@ -1254,7 +1278,7 @@
   /* ------------------ Galería ------------------ */
 
   function assetDeleteUrl(id) {
-    return ASSET_DELETE_URL.replace(/\/0\/$/, '/' + encodeURIComponent(id) + '/');
+    return ASSET_DELETE_URL.replace('/archivo/0/', '/archivo/' + encodeURIComponent(id) + '/');
   }
 
   async function deleteAsset(media) {
@@ -1472,7 +1496,7 @@
         setStatus(data.error || 'No se pudieron subir los archivos.', 'err');
         return;
       }
-      const added = data.media || [];
+      const added = data.items || data.media || [];
       added.forEach(function (m) { MEDIA.push(m); });
       renderMedia();
       if (state.pickUploadedAsBackground && added.length) {
@@ -1652,7 +1676,13 @@
     }
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && bgModal && !bgModal.hidden) closeBgModal();
+      if (e.key === 'Escape' && bgModal && !bgModal.hidden) { closeBgModal(); return; }
+      const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable)) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedItemId) {
+        e.preventDefault();
+        removeItem(state.selectedItemId);
+      }
     });
   }
 

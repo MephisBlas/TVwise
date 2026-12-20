@@ -3,7 +3,7 @@
 {% load tv_icons %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'pantallas/css/category_composition.css' %}">
+<link rel="stylesheet" href="{% static 'pantallas/css/category_composition.css' %}?v=2">
 {% endblock %}
 
 {% block content %}
@@ -172,7 +172,7 @@
               <span class="field-hint" id="compTriggerHint">Se muestra al instante en las pantallas durante la duración indicada.</span>
             </div>
           </div>
-          <input id="compMode" type="hidden" value="{{ current.mode|default:'panoramic_1234' }}">
+          <input id="compMode" type="hidden" value="{{ current.mode|default:'single' }}">
 
           <div class="toolbar">
             <span class="cp-status" id="status"></span>
@@ -195,18 +195,18 @@
             <div class="screens-grid" id="screensGrid">
               {% for s in screens|slice:":4" %}
               <div class="screen" data-screen-index="{{ forloop.counter0 }}">
-                <div class="slot" data-slot-inner></div>
                 <span class="screen-label">
                   <span class="n">{{ forloop.counter }}</span>
-                  {% if s.name != forloop.counter|stringformat:"s" %}<span class="name" title="{{ s.name }}">{{ s.name }}</span>{% endif %}
+                  <span class="name" title="{{ s.name }}">{{ s.name|default:"Pantalla" }}</span>
                   <span class="tv-status" title="{% if s.active %}Activa{% else %}Inactiva{% endif %}"></span>
                 </span>
+                <div class="slot" data-slot-inner></div>
               </div>
               {% empty %}
-              <div class="screen" data-screen-index="0"><div class="slot" data-slot-inner></div><span class="screen-label"><span class="n">1</span><span class="name">TV 1</span><span class="tv-status"></span></span></div>
-              <div class="screen" data-screen-index="1"><div class="slot" data-slot-inner></div><span class="screen-label"><span class="n">2</span><span class="name">TV 2</span><span class="tv-status"></span></span></div>
-              <div class="screen" data-screen-index="2"><div class="slot" data-slot-inner></div><span class="screen-label"><span class="n">3</span><span class="name">TV 3</span><span class="tv-status"></span></span></div>
-              <div class="screen" data-screen-index="3"><div class="slot" data-slot-inner></div><span class="screen-label"><span class="n">4</span><span class="name">TV 4</span><span class="tv-status"></span></span></div>
+              <div class="screen" data-screen-index="0"><span class="screen-label"><span class="n">1</span><span class="name">TV 1</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
+              <div class="screen" data-screen-index="1"><span class="screen-label"><span class="n">2</span><span class="name">TV 2</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
+              <div class="screen" data-screen-index="2"><span class="screen-label"><span class="n">3</span><span class="name">TV 3</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
+              <div class="screen" data-screen-index="3"><span class="screen-label"><span class="n">4</span><span class="name">TV 4</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
               {% endfor %}
             </div>
             <div class="canvas-help">Arrastra archivos de la galería sobre una pantalla para agregarlos al grupo correspondiente. También puedes arrastrar una capa entre grupos y usar la esquina inferior derecha para redimensionar.</div>
@@ -388,7 +388,7 @@
 {{ media_json|json_script:"compositionMediaData" }}
 {{ current_json|json_script:"compositionCurrentData" }}
 <script id="compositionConfig" type="application/json">{"saveUrl": "{% url 'pantallas:category_composition_save' category.pk %}", "launchUrl": "{% url 'pantallas:category_composition_launch' category.pk %}", "stopUrl": "{% url 'pantallas:category_composition_stop' category.pk %}", "deleteUrl": "{% url 'pantallas:category_composition_delete' category.pk %}", "uploadUrl": "{% url 'pantallas:category_composition_upload' category.pk %}", "assetDeleteUrl": "{% url 'pantallas:category_composition_asset_delete' category.pk 0 %}", "csrf": "{{ csrf_token }}"}</script>
-<script src="{% static 'pantallas/js/category_composition.js' %}"></script>
+<script src="{% static 'pantallas/js/category_composition.js' %}?v=2"></script>
 {% endblock %}
 
 {% endblock %}
