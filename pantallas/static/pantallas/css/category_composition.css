@@ -1428,14 +1428,7 @@ body.dragging-active * { cursor: grabbing !important; }
 .cp .hero .btn.sm { background:#fff; color:var(--ink, #0a0a0a); border:1px solid var(--line, #e5e5e5); }
 .cp .hero .btn.sm:hover { background:#fafafa; border-color:#d4d4d4; }
 .cp .hero .play-btn { text-decoration:none; }
-.cp .hero .hero-status { margin-top: 12px; font-size: 13px; color: #6b7280; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-.comp-badge { display:none; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:11px; font-weight:800; letter-spacing:.02em; background:#ecfdf5; color:#047857; border:1px solid #a7f3d0; }
-.comp-badge.is-active { display:inline-flex; }
-.comp-badge.is-active::before { content:""; width:7px; height:7px; border-radius:50%; background:#10b981; box-shadow:0 0 0 4px rgba(16,185,129,.12); }
-.save-meta { font-size:12px; color:#6b7280; font-weight:600; }
-.btn[disabled], .btn.is-busy { opacity:.65; cursor:not-allowed; pointer-events:none; }
-.btn .btn-spinner { width:14px; height:14px; border:2px solid rgba(255,255,255,.35); border-top-color:currentColor; border-radius:50%; display:inline-block; animation:cpSpin .7s linear infinite; vertical-align:middle; margin-right:6px; }
-@keyframes cpSpin { to { transform: rotate(360deg); } }
+.cp .hero .hero-status { margin-bottom: 10px; }
 
 /* editor panel visibility */
 .editor-panel.is-hidden { display: none !important; }

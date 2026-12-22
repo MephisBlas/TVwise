@@ -65,11 +65,11 @@
                     </div>
 
                     <div class="actions category-actions">
-                        <a class="btn small" href="{% url 'pantallas:screen_create' %}&middot;category={{ category.id }}">+ Nueva pantalla</a>
+                        <a class="btn small" href="{% url 'pantallas:screen_create' %}?category={{ category.id }}">+ Nueva pantalla</a>
                         <a class="btn small" href="{% url 'pantallas:category_wall' category.id %}">{% icon "sparkles" %} Recorrido</a>
                         <a class="btn small" href="{% url 'pantallas:category_composition' category.id %}">{% icon "monitor" %} Composición</a>
                         <a class="btn small secondary" href="{% url 'pantallas:category_edit' category.id %}">Editar</a>
-                        <form method="post" action="{% url 'pantallas:category_delete' category.id %}" class="inline-form" data-confirm="¿Eliminar esta ubicación&middot; Las pantallas quedarán sin ubicación." data-danger="1" data-ok="Eliminar" data-title="Eliminar ubicación">
+                        <form method="post" action="{% url 'pantallas:category_delete' category.id %}" class="inline-form" data-confirm="¿Eliminar esta ubicación? Las pantallas quedarán sin ubicación." data-danger="1" data-ok="Eliminar" data-title="Eliminar ubicación">
                             {% csrf_token %}
                             <button class="btn small danger" type="submit">Eliminar</button>
                         </form>
@@ -79,14 +79,14 @@
                         <div class="screen-mini-grid">
                             {% for screen in category.screens.all %}
                                 <div class="screen-mini-tile" draggable="true" data-screen-id="{{ screen.id }}">
-                                    <div class="screen-mini-visual live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}&middot;t={{ screen.access_token }}">
+                                    <div class="screen-mini-visual live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}?t={{ screen.access_token }}">
                                         <span>TV</span>
                                     </div>
                                     <div class="screen-mini-name" title="{{ screen.name }}">{{ screen.name }}</div>
                                     <p class="screen-mini-info">{% if screen.location_detail %}{{ screen.location_detail }}{% else %}Pantalla{% endif %}</p>
                                     <div class="screen-mini-actions">
                                         <a class="btn small secondary" href="{% url 'pantallas:screen_detail' screen.id %}">Abrir</a>
-                                        <button class="btn small" type="button" data-preview-title="{{ screen.name }}" data-preview-url="{% url 'pantallas:tv_screen' screen.code %}&middot;t={{ screen.access_token }}">Vista previa</button>
+                                        <button class="btn small" type="button" data-preview-title="{{ screen.name }}" data-preview-url="{% url 'pantallas:tv_screen' screen.code %}?t={{ screen.access_token }}">Vista previa</button>
                                     </div>
                                     <div class="screen-mini-move">
                                         <select class="move-screen-select" data-screen-id="{{ screen.id }}" aria-label="Mover {{ screen.name }}">
@@ -134,14 +134,14 @@
         <div class="screen-mini-grid">
             {% for screen in uncategorized_screens %}
                 <div class="screen-mini-tile" draggable="true" data-screen-id="{{ screen.id }}">
-                    <div class="screen-mini-visual live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}&middot;t={{ screen.access_token }}">
+                    <div class="screen-mini-visual live-tv-preview" data-playlist-url="{% url 'pantallas:playlist_screen' screen.code %}?t={{ screen.access_token }}">
                         <span>TV</span>
                     </div>
                     <div class="screen-mini-name" title="{{ screen.name }}">{{ screen.name }}</div>
                     <p class="screen-mini-info">Sin ubicación</p>
                     <div class="screen-mini-actions">
                         <a class="btn small secondary" href="{% url 'pantallas:screen_detail' screen.id %}">Abrir</a>
-                        <button class="btn small" type="button" data-preview-title="{{ screen.name }}" data-preview-url="{% url 'pantallas:tv_screen' screen.code %}&middot;t={{ screen.access_token }}">Vista previa</button>
+                        <button class="btn small" type="button" data-preview-title="{{ screen.name }}" data-preview-url="{% url 'pantallas:tv_screen' screen.code %}?t={{ screen.access_token }}">Vista previa</button>
                     </div>
                     <div class="screen-mini-move">
                         <select class="move-screen-select" data-screen-id="{{ screen.id }}" aria-label="Mover {{ screen.name }}">
@@ -184,7 +184,7 @@
                         <h4>Inicio de vuelta</h4>
                         <p>Se reproduce antes de empezar el contenido.</p>
                         <label>
-                            <span class="label">¿Qué entra primero&middot;</span>
+                            <span class="label">¿Qué entra primero?</span>
                             <select class="input" name="loop_start_order" id="loopStartOrder">
                                 <option value="composition,wall_start">Composición → Recorridos de inicio</option>
                                 <option value="wall_start,composition">Recorridos de inicio → Composición</option>
@@ -210,7 +210,7 @@
                         <h4>Fin de vuelta</h4>
                         <p>Se reproduce al terminar el contenido y luego vuelve a iniciar.</p>
                         <label>
-                            <span class="label">¿Qué entra al final&middot;</span>
+                            <span class="label">¿Qué entra al final?</span>
                             <select class="input" name="loop_end_order" id="loopEndOrder">
                                 <option value="wall_end,composition">Recorridos de final → Composición</option>
                                 <option value="composition,wall_end">Composición → Recorridos de final</option>
@@ -249,6 +249,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{% static 'pantallas/js/live_preview.js' %}&middot;v=2"></script>
-<script src="{% static 'pantallas/js/dashboard.js' %}&middot;v=4"></script>
+<script src="{% static 'pantallas/js/live_preview.js' %}?v=2"></script>
+<script src="{% static 'pantallas/js/dashboard.js' %}?v=4"></script>
 {% endblock %}

@@ -544,8 +544,6 @@ def category_composition(request, pk):
             "background_color": current.background_color or "#000000",
             "background_asset_id": current.background_asset_id or None,
             "background_url": bg_asset_url,
-            "updated_at": current.updated_at.isoformat() if current.updated_at else None,
-            "is_active": bool(live_state and live_state.composition_id == current.id),
             "items": [
                 {
                     "id": it.id,
@@ -856,19 +854,10 @@ def category_composition_save(request, pk):
     except Exception:
         pass
 
-    comp.refresh_from_db(fields=["updated_at"])
-    is_active = False
-    try:
-        live_state = category.composition_live
-        is_active = live_state.composition_id == comp.id
-    except Exception:
-        is_active = False
     return JsonResponse({
         "ok": True,
         "id": comp.id,
         "name": comp.name,
-        "updated_at": comp.updated_at.isoformat() if comp.updated_at else None,
-        "is_active": is_active,
         **live_payload,
     })
 

@@ -3,8 +3,8 @@
 {% load tv_icons %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'pantallas/css/category_wall.css' %}&middot;v=2">
-<link rel="stylesheet" href="{% static 'pantallas/css/category_composition.css' %}&middot;v=4">
+<link rel="stylesheet" href="{% static 'pantallas/css/category_wall.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'pantallas/css/category_composition.css' %}?v=4">
 {% endblock %}
 
 {% block content %}
@@ -40,14 +40,11 @@
           {% endfor %}
         </select>
         <button type="button" class="play-btn" id="btnLaunch">{% icon "play" %}<span>Probar</span></button>
-        <a class="btn sm" href="&middot;nueva=1">{% icon "plus" %} <span>Nueva</span></a>
+        <a class="btn sm" href="?nueva=1">{% icon "plus" %} <span>Nueva</span></a>
       </div>
     </div>
 
-        <div class="hero-status">
-      <span id="compActiveBadge" class="comp-badge{% if live_state and current and live_state.composition_id == current.id %} is-active{% endif %}" {% if not live_state or not current or live_state.composition_id != current.id %}style="display:none"{% endif %}>Activa en pantallas</span>
-      <span id="compBarNote">Elige una composici&oacute;n guardada o crea una nueva.</span>
-    </div>
+    <div class="hero-status"><span id="compBarNote">Elige una composición guardada o crea una nueva.</span> <span class="cp-status" id="status"></span></div>
 
     <div class="wall tv-wall" id="groupStrip">
       {% for s in screens|slice:":4" %}
@@ -136,8 +133,8 @@
           <div class="step-head">
             <div class="step-num">3</div>
             <div class="step-titles">
-              <h3>Configuraci&oacute;n y lienzo <span id="editorActiveBadge" class="comp-badge{% if live_state and current and live_state.composition_id == current.id %} is-active{% endif %}" {% if not live_state or not current or live_state.composition_id != current.id %}style="display:none"{% endif %}>Activa</span></h3>
-              <p>Define los datos de la composici&oacute;n, asigna archivos y personaliza cada capa.</p>
+              <h3>Configuración y lienzo</h3>
+              <p>Define los datos de la composición, asigna archivos y personaliza cada capa.</p>
             </div>
           </div>
           <div class="step-body">
@@ -176,9 +173,8 @@
             </div>
             <input id="compMode" type="hidden" value="{{ current.mode|default:'single' }}">
 
-            <div class="toolbar" style="margin-bottom:10px; align-items:center;">
-              <button class="btn sm primary" id="btnSave" type="button">{% icon "circle-check" %} <span class="btn-label">Guardar</span></button>
-              <span id="saveMeta" class="save-meta">{% if current and current.updated_at %}Guardado {{ current.updated_at|timesince }} atr&middot;s{% else %}Sin guardar{% endif %}</span>
+            <div class="toolbar" style="margin-bottom:10px;">
+              <button class="btn sm primary" id="btnSave" type="button">{% icon "circle-check" %} Guardar</button>
             </div>
 
             <div class="canvas">
@@ -354,10 +350,10 @@
           <div class="item-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:18px;">&#9644;</div>
           <div class="item-info">
             <strong>{{ cc.name }}</strong>
-            <small>{{ cc.get_mode_display }} &#183; {{ cc.duration_seconds }}s{% if live_state and live_state.composition_id == cc.pk %} <span class="comp-badge is-active" style="display:inline-flex; margin-left:6px; vertical-align:middle;">Activa</span>{% endif %}</small>
+            <small>{{ cc.get_mode_display }} &#183; {{ cc.duration_seconds }}s</small>
           </div>
           <div class="item-actions" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <a class="btn sm" href="&middot;comp={{ cc.pk }}">Editar</a>
+            <a class="btn sm" href="?comp={{ cc.pk }}">Editar</a>
             {% if live_state and live_state.composition_id == cc.pk %}
             <button class="btn sm" type="button" data-stop-comp="{{ cc.pk }}">Desactivar</button>
             {% else %}
@@ -373,7 +369,7 @@
         <div class="empty-icon" style="width:46px;height:46px;margin:0 auto 10px;border-radius:12px;background:#fff1f2;color:#e11d48;display:flex;align-items:center;justify-content:center;font-size:20px;">▦</div>
         <h4 style="margin:0 0 6px;font-size:16px;color:#0a0a0a;">Sin composiciones todavía</h4>
         <p style="margin:0 0 12px;color:#6b6b6b;font-size:13px;">Crea tu primera composición para repartir una imagen o video entre las pantallas.</p>
-        <a class="btn sm primary" href="&middot;nueva=1">{% icon "plus" %} Nueva composición</a>
+        <a class="btn sm primary" href="?nueva=1">{% icon "plus" %} Nueva composición</a>
       </div>
       {% endif %}
     </div>
@@ -418,5 +414,5 @@
 {{ media_json|json_script:"compositionMediaData" }}
 {{ current_json|json_script:"compositionCurrentData" }}
 <script id="compositionConfig" type="application/json">{"saveUrl": "{% url 'pantallas:category_composition_save' category.pk %}", "launchUrl": "{% url 'pantallas:category_composition_launch' category.pk %}", "stopUrl": "{% url 'pantallas:category_composition_stop' category.pk %}", "deleteUrl": "{% url 'pantallas:category_composition_delete' category.pk %}", "uploadUrl": "{% url 'pantallas:category_composition_upload' category.pk %}", "assetDeleteUrl": "{% url 'pantallas:category_composition_asset_delete' category.pk 0 %}", "assetsDeleteUrl": "{% url 'pantallas:category_composition_assets_delete' category.pk %}", "csrf": "{{ csrf_token }}"}</script>
-<script src="{% static 'pantallas/js/category_composition.js' %}&middot;v=11"></script>
+<script src="{% static 'pantallas/js/category_composition.js' %}?v=11"></script>
 {% endblock %}

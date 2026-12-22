@@ -164,61 +164,6 @@
     statusEl.className = 'cp-status' + (kind ? ' ' + kind : '');
   }
 
-  var _saveMetaIso = (current && current.updated_at) ? current.updated_at : null;
-  var _saveMetaTimer = null;
-  function formatAgo(iso) {
-    if (!iso) return 'Sin guardar';
-    var t = Date.parse(iso);
-    if (!isFinite(t)) return 'Sin guardar';
-    var sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
-    if (sec < 10) return 'Guardado hace unos segundos';
-    if (sec < 60) return 'Guardado hace ' + sec + ' s';
-    var min = Math.floor(sec / 60);
-    if (min < 60) return 'Guardado hace ' + min + ' min';
-    var hr = Math.floor(min / 60);
-    if (hr < 24) return 'Guardado hace ' + hr + ' h';
-    var d = Math.floor(hr / 24);
-    return 'Guardado hace ' + d + ' d';
-  }
-  function updateSaveMeta(iso) {
-    if (iso !== undefined) _saveMetaIso = iso;
-    var el = document.getElementById('saveMeta');
-    if (el) el.textContent = formatAgo(_saveMetaIso);
-  }
-  function startSaveMetaTicker() {
-    updateSaveMeta();
-    if (_saveMetaTimer) clearInterval(_saveMetaTimer);
-    _saveMetaTimer = setInterval(function () { updateSaveMeta(); }, 15000);
-  }
-
-  function setBusy(btn, busy, busyLabel) {
-    if (!btn) return;
-    if (busy) {
-      if (!btn.dataset.originalLabel) btn.dataset.originalLabel = btn.innerHTML;
-      btn.disabled = true;
-      btn.classList.add('is-busy');
-      btn.setAttribute('aria-busy', 'true');
-      if (busyLabel) btn.innerHTML = '<span class="btn-spinner"></span>' + busyLabel;
-    } else {
-      btn.disabled = false;
-      btn.classList.remove('is-busy');
-      btn.removeAttribute('aria-busy');
-      if (btn.dataset.originalLabel) {
-        btn.innerHTML = btn.dataset.originalLabel;
-        delete btn.dataset.originalLabel;
-      }
-    }
-  }
-
-  function syncActiveBadges(isActive) {
-    ['compActiveBadge', 'editorActiveBadge'].forEach(function (id) {
-      var el = document.getElementById(id);
-      if (!el) return;
-      el.style.display = isActive ? '' : 'none';
-      el.classList.toggle('is-active', !!isActive);
-    });
-  }
-
   function showConfirm(title, message, okLabel) {
     return new Promise(function (resolve) {
       var overlay = document.createElement('div');
@@ -1219,8 +1164,6 @@
         savedCompEl.value = String(data.id);
       }
       syncDeleteButton();
-      updateSaveMeta(data.updated_at || new Date().toISOString());
-      if (typeof data.is_active === 'boolean') syncActiveBadges(data.is_active);
       try { history.replaceState(null, '', window.location.pathname + '?comp=' + data.id); } catch (e) {}
       const trig = data.trigger || (triggerEl ? triggerEl.value : 'manual');
       if (data.activated === false) {
@@ -1266,7 +1209,6 @@
         setStatus(data.error || 'No se pudo reproducir.', 'err');
         return;
       }
-      syncActiveBadges(true);
       if (trigger === 'manual') {
         setStatus('Reproduciendo en las pantallas durante ' + data.seconds + ' segundos.', 'ok');
       } else {
@@ -1816,32 +1758,13 @@
     bindInspector();
     bindDropZones();
 
-    const btnSaveEl = document.getElementById('btnSave');
-    const btnLaunchEl = document.getElementById('btnLaunch');
-    if (btnSaveEl) btnSaveEl.onclick = async function () {
-      setBusy(btnSaveEl, true, 'Guardando...');
-      setBusy(btnLaunchEl, true);
-      try {
-        const data = await saveComposition();
-        if (data && data.id) {
-          window.location.href = window.location.pathname + '?comp=' + encodeURIComponent(data.id);
-          return;
-        }
-      } finally {
-        setBusy(btnSaveEl, false);
-        setBusy(btnLaunchEl, false);
+    document.getElementById('btnSave').onclick = async function () {
+      const data = await saveComposition();
+      if (data && data.id) {
+        window.location.href = window.location.pathname + '?comp=' + encodeURIComponent(data.id);
       }
     };
-    if (btnLaunchEl) btnLaunchEl.onclick = async function () {
-      setBusy(btnLaunchEl, true, 'Probando...');
-      setBusy(btnSaveEl, true);
-      try {
-        await launch();
-      } finally {
-        setBusy(btnLaunchEl, false);
-        setBusy(btnSaveEl, false);
-      }
-    };
+    document.getElementById('btnLaunch').onclick = launch;
     // Acciones por fila en "Composici?n guardada"
     document.addEventListener('click', function (ev) {
       var delBtn = ev.target.closest ? ev.target.closest('[data-delete-comp]') : null;
@@ -2041,8 +1964,6 @@
     syncInspector();
     syncDeleteButton();
     bindUi();
-    startSaveMetaTicker();
-    syncActiveBadges(!!(current && current.is_active));
     if (compBarNote) {
       compBarNote.textContent = state.id
         ? 'Editando composici\u00f3n guardada.'
