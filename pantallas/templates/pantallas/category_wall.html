@@ -87,7 +87,7 @@
                 <div id="wallPassFields">
 
                     <div class="form-section">
-                        <h5 class="form-section-title"><span class="step-dot">1</span>¿Qué quieres mostrar?</h5>
+                        <h5 class="form-section-title"><span class="step-dot">1</span>¿Qué quieres mostrar&middot;</h5>
                         <div class="form-section-body">
                             <div class="field" data-field-name="kind">
                                 {{ form.kind }}
@@ -116,7 +116,7 @@
                     </div>
 
                     <div class="form-section">
-                        <h5 class="form-section-title"><span class="step-dot">2</span>¿Cómo se mueve?</h5>
+                        <h5 class="form-section-title"><span class="step-dot">2</span>¿Cómo se mueve&middot;</h5>
                         <div class="form-section-body">
                             <div class="field full" data-field-name="style">
                                 <label>Estilo visual</label>
@@ -133,7 +133,7 @@
                                 <span class="helptext">Mueve la barra: menos tiempo = más rápido.</span>
                             </div>
                             <div class="field" data-field-name="timing">
-                                <label>¿Cuándo aparece?</label>
+                                <label>¿Cuándo aparece&middot;</label>
                                 {{ form.timing }}
                             </div>
                             <div class="field" data-field-name="interval_seconds">
@@ -158,7 +158,7 @@
                     </div>
 
                     <div class="form-section">
-                        <h5 class="form-section-title"><span class="step-dot">3</span>¿Cómo se ve?</h5>
+                        <h5 class="form-section-title"><span class="step-dot">3</span>¿Cómo se ve&middot;</h5>
                         <div class="form-section-body">
                             <div class="field" data-field-name="text_color">
                                 <label for="passTextColor">Color de la frase</label>
@@ -331,14 +331,14 @@
                     </div>
                 </div>
                 <div class="route-actions">
-                    <a class="btn sm" href="{% url 'pantallas:category_wall' category.pk %}?editar={{ p.pk }}#editorRecorrido">Editar</a>
+                    <a class="btn sm" href="{% url 'pantallas:category_wall' category.pk %}&middot;editar={{ p.pk }}#editorRecorrido">Editar</a>
                     <form method="post" action="{% url 'pantallas:wall_pass_toggle' p.pk %}" class="inline-form">
                         {% csrf_token %}
                         <button type="submit" class="btn sm">{% if p.active %}Desactivar{% else %}Activar{% endif %}</button>
                     </form>
                     <form method="post" action="{% url 'pantallas:wall_pass_delete' p.pk %}" class="inline-form">
                         {% csrf_token %}
-                        <button type="submit" class="btn sm danger" data-confirm="?Eliminar este recorrido?">Eliminar</button>
+                        <button type="submit" class="btn sm danger" data-confirm="&middot;Eliminar este recorrido&middot;">Eliminar</button>
                     </form>
                 </div>
             </div>
