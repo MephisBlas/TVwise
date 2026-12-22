@@ -331,11 +331,14 @@
                     </div>
                 </div>
                 <div class="route-actions">
-                    <button type="button" class="btn sm" data-action="play" title="Probar este recorrido">{% icon "play" %} Probar</button>
                     <a class="btn sm" href="{% url 'pantallas:category_wall' category.pk %}?editar={{ p.pk }}#editorRecorrido">Editar</a>
+                    <form method="post" action="{% url 'pantallas:wall_pass_toggle' p.pk %}" class="inline-form">
+                        {% csrf_token %}
+                        <button type="submit" class="btn sm">{% if p.active %}Desactivar{% else %}Activar{% endif %}</button>
+                    </form>
                     <form method="post" action="{% url 'pantallas:wall_pass_delete' p.pk %}" class="inline-form">
                         {% csrf_token %}
-                        <button type="submit" class="btn sm danger" data-confirm="¿Eliminar este recorrido?">Eliminar</button>
+                        <button type="submit" class="btn sm danger" data-confirm="?Eliminar este recorrido?">Eliminar</button>
                     </form>
                 </div>
             </div>

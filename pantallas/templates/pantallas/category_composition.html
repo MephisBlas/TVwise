@@ -1,4 +1,4 @@
-﻿{% extends "pantallas/base.html" %}
+{% extends "pantallas/base.html" %}
 {% load static %}
 {% load tv_icons %}
 
@@ -79,7 +79,7 @@
     </div>
   </section>
 
-  <section class="step" id="agrupacion">
+  <section class="step" id="agrupacion"{% if not show_editor %} style="display:none"{% endif %}>
     <div class="step-head">
       <div class="step-num">1</div>
       <div class="step-titles">
@@ -101,7 +101,7 @@
     </div>
   </section>
 
-  <div id="editorPanel" class="editor-panel">
+  <div id="editorPanel" class="editor-panel"{% if not show_editor %} style="display:none"{% endif %}>
     <div class="main-grid">
       <section class="step">
         <div class="step-head">
@@ -146,21 +146,17 @@
               <div class="field">
                 <label for="compDuration">Duración (seg)</label>
                 <input id="compDuration" type="number" min="3" max="300" value="{{ current.duration_seconds|default:10 }}">
+                <small id="durVideoHint" class="field-hint" style="display:none;"></small>
               </div>
               <div class="field">
-                <label for="targetSlot">Destino al agregar</label>
-                <select id="targetSlot" autocomplete="off">
-                  <option value="all_1234">Panorámico 1-4</option>
-                  <option value="pair_12">Par 1-2</option>
-                  <option value="pair_34">Par 3-4</option>
-                  <option value="screen_1">Pantalla 1</option>
-                  <option value="screen_2">Pantalla 2</option>
-                  <option value="screen_3">Pantalla 3</option>
-                  <option value="screen_4">Pantalla 4</option>
-                  <option value="screen_5">Pantalla 5 (sala)</option>
+                <label for="compModeSelect">Disposici&oacute;n de pantallas</label>
+                <select id="compModeSelect">
+                  <option value="single">Individual (1 por pantalla)</option>
+                  <option value="pairs_12_34">Pares (1-2 / 3-4)</option>
+                  <option value="panoramic_1234">Panor&aacute;mica (1-4)</option>
                 </select>
               </div>
-              <div class="field span-all">
+                            <div class="field span-all">
                 <label for="compTrigger">Orden de reproducción</label>
                 <select id="compTrigger" autocomplete="off">
                   <option value="start_loop" {% if playback_trigger == 'manual' or playback_trigger == 'start_loop' or playback_trigger == 'pair_simultaneous' %}selected{% endif %}>Al inicio del bucle</option>
@@ -345,23 +341,25 @@
         <h3>Composición guardada</h3>
         <p>Elige una composición existente, crea una nueva o administra la activa.</p>
       </div>
-      <div class="step-actions" style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <button class="btn sm danger" id="btnDelete" type="button" {% if not current %}hidden{% endif %}>Eliminar</button>
-        <button class="btn sm" id="btnStop" type="button">Desactivar</button>
-      </div>
     </div>
     <div class="step-body">
       {% if compositions %}
       <div class="items">
         {% for cc in compositions %}
         <div class="item {% if current and cc.pk == current.pk %}selected{% endif %}">
-          <div class="item-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:18px;">▦</div>
+          <div class="item-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:18px;">&#9644;</div>
           <div class="item-info">
             <strong>{{ cc.name }}</strong>
-            <small>{{ cc.get_mode_display }} · {{ cc.duration_seconds }}s</small>
+            <small>{{ cc.get_mode_display }} &#183; {{ cc.duration_seconds }}s</small>
           </div>
-          <div class="item-actions">
+          <div class="item-actions" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <a class="btn sm" href="?comp={{ cc.pk }}">Editar</a>
+            {% if live_state and live_state.composition_id == cc.pk %}
+            <button class="btn sm" type="button" data-stop-comp="{{ cc.pk }}">Desactivar</button>
+            {% else %}
+            <button class="btn sm" type="button" data-activate-comp="{{ cc.pk }}">Activar</button>
+            {% endif %}
+            <button class="btn sm danger" type="button" data-delete-comp="{{ cc.pk }}" data-comp-name="{{ cc.name|escape }}">Eliminar</button>
           </div>
         </div>
         {% endfor %}

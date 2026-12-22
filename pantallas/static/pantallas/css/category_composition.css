@@ -965,19 +965,20 @@
   gap: 14px;
   align-items: center;
   padding: 10px 12px;
-  border: 1px solid var(--line);
+  border: 2px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
-  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+  transition: all var(--transition, 180ms cubic-bezier(.4, 0, .2, 1));
 }
 .item:hover {
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-sm);
+  border-color: #E11D48;
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.18);
+  transform: translateX(4px);
 }
 .item.selected {
-  border-color: var(--primary-line);
-  background: #fffafa;
-  box-shadow: 0 0 0 3px rgba(214, 58, 58, .06);
+  border-color: #E11D48;
+  background: #FEF2F2;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, .06);
 }
 .item-thumb {
   width: 64px;

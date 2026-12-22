@@ -107,7 +107,7 @@
   const bgCurrentDot = document.getElementById('bgCurrentDot');
   const bgCurrentLabel = document.getElementById('bgCurrentLabel');
   const savedCompEl = document.getElementById('savedComp');
-  const btnDelete = document.getElementById('btnDelete');
+  const btnDelete = null; // eliminado del editor; se usan botones por fila
   const previewPlayEl = document.getElementById('previewPlay');
   const defaultFitEl = document.getElementById('defaultFit');
   const assetUpload = document.getElementById('assetUpload');
@@ -955,6 +955,8 @@
     var changed = state.mode !== mode;
     state.mode = mode;
     if (modeEl) modeEl.value = mode;
+    var modeSelect = document.getElementById('compModeSelect');
+    if (modeSelect && modeSelect.value !== mode) modeSelect.value = mode;
     if (groupChip) groupChip.textContent = MODE_LABELS[mode] || mode;
     document.querySelectorAll('[data-mode]').forEach(function (btn) {
       btn.classList.toggle('active', btn.dataset.mode === mode);
@@ -978,10 +980,30 @@
 
   /* ------------------ Agregar contenido ------------------ */
 
+  function applyVideoDurationFromUrl(url) {
+    if (!url) return;
+    try {
+      var v = document.createElement('video');
+      v.preload = 'metadata';
+      v.onloadedmetadata = function () {
+        var secs = Math.max(3, Math.min(300, Math.round(v.duration || 0)));
+        if (!secs || !isFinite(secs)) return;
+        if (durEl) durEl.value = String(secs);
+        state.duration = secs;
+        var hint = document.getElementById('durVideoHint');
+        if (hint) {
+          hint.style.display = '';
+          hint.textContent = 'Duraci\u00f3n del video: ' + secs + 's. Pod\u00e9s bajarla si quer\u00e9s acortarlo.';
+        }
+      };
+      v.src = url;
+    } catch (e) {}
+  }
+
   function addMediaToSlot(mediaId, slot) {
     const media = MEDIA.find(function (m) { return String(m.id) === String(mediaId); });
     if (!media) {
-      setStatus('Selecciona un archivo de la galería.', 'err');
+      setStatus('Selecciona un archivo de la galer\u00eda.', 'err');
       return null;
     }
     slot = slot || state.targetSlot || defaultSlotForMode(state.mode);
@@ -1004,8 +1026,11 @@
     });
     state.items.push(item);
     state.selectedItemId = item.localId;
+    if (media.type === 'video') {
+      applyVideoDurationFromUrl(media.url);
+    }
     const res = mediaResolutionShort(media);
-    setStatus('Contenido agregado a ' + (SLOT_LABELS[slot] || slot) + (res ? ' · ' + res + ' px' : '') + '.', 'ok');
+    setStatus('Contenido agregado a ' + (SLOT_LABELS[slot] || slot) + (res ? ' - ' + res + ' px' : '') + '.', 'ok');
     renderCanvas();
     renderItemsList();
     syncInspector();
@@ -1107,7 +1132,7 @@
   }
 
   function syncDeleteButton() {
-    if (btnDelete) btnDelete.hidden = !state.id;
+    // btnDelete por fila en composiciones guardadas
   }
 
   async function saveComposition() {
@@ -1142,18 +1167,18 @@
       try { history.replaceState(null, '', window.location.pathname + '?comp=' + data.id); } catch (e) {}
       const trig = data.trigger || (triggerEl ? triggerEl.value : 'manual');
       if (data.activated === false) {
-        setStatus('Composici?n guardada. Agrega al menos una capa para reproducirla en pantallas.', 'warn');
-        if (compBarNote) compBarNote.textContent = 'Composici?n guardada (sin capas): ' + (state.name || '');
+        setStatus('Composici\u00f3n guardada. Agrega al menos una capa para reproducirla en pantallas.', 'warn');
+        if (compBarNote) compBarNote.textContent = 'Composici\u00f3n guardada (sin capas): ' + (state.name || '');
       } else if (trig === 'manual' && data.started_at_ms) {
-        setStatus('Composici?n guardada y reproduci?ndose en pantallas (' + (data.seconds || 10) + ' s).', 'ok');
-        if (compBarNote) compBarNote.textContent = 'Composici?n activa: ' + (state.name || '');
+        setStatus('Composici\u00f3n guardada y reproduci\u00e9ndose en pantallas (' + (data.seconds || 10) + ' s).', 'ok');
+        if (compBarNote) compBarNote.textContent = 'Composici\u00f3n activa: ' + (state.name || '');
       } else if (data.trigger) {
         const tlabel = (typeof TRIGGER_LABELS !== 'undefined' && TRIGGER_LABELS[trig]) ? TRIGGER_LABELS[trig] : trig;
-        setStatus('Composici?n guardada y activada: ' + tlabel + '.', 'ok');
-        if (compBarNote) compBarNote.textContent = 'Composici?n activa: ' + (state.name || '');
+        setStatus('Composici\u00f3n guardada y activada: ' + tlabel + '.', 'ok');
+        if (compBarNote) compBarNote.textContent = 'Composici\u00f3n activa: ' + (state.name || '');
       } else {
-        setStatus('Composici?n guardada.', 'ok');
-        if (compBarNote) compBarNote.textContent = 'Composici?n guardada: ' + (state.name || '');
+        setStatus('Composici\u00f3n guardada.', 'ok');
+        if (compBarNote) compBarNote.textContent = 'Composici\u00f3n guardada: ' + (state.name || '');
       }
       return data;
     } catch (err) {
@@ -1202,35 +1227,66 @@
         body: '{}'
       });
       const data = await res.json();
-      if (data.ok) setStatus('Composición detenida. Las pantallas vuelven al bucle.', 'ok');
+      if (data.ok) {
+        setStatus('Composici\u00f3n desactivada. Las pantallas vuelven al bucle.', 'ok');
+        window.location.reload();
+      }
     } catch (err) {
-      setStatus('Error de conexión al detener.', 'err');
+      setStatus('Error de conexi\u00f3n al desactivar.', 'err');
     }
   }
 
-  async function deleteComposition() {
-    if (!state.id) return;
-    if (!(await showConfirm('Eliminar composici?n', '?Eliminar esta composici?n guardada? Esta acci?n no se puede deshacer.', 'Eliminar'))) return;
-    setStatus('Eliminando composición...', '');
+  async function activateComposition(compId) {
+    const id = parseInt(compId, 10);
+    if (!id) return;
+    setStatus('Activando composici\u00f3n...', '');
+    try {
+      const res = await fetch(LAUNCH_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
+        body: JSON.stringify({ composition_id: id })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setStatus(data.error || 'No se pudo activar la composici\u00f3n.', 'err');
+        return;
+      }
+      setStatus('Composici\u00f3n activada.', 'ok');
+      window.location.reload();
+    } catch (err) {
+      setStatus('Error de conexi\u00f3n al activar.', 'err');
+    }
+  }
+
+  async function deleteComposition(idArg) {
+    const raw = (idArg && typeof idArg === 'object' && ('preventDefault' in idArg)) ? null : idArg;
+    const id = parseInt(raw || state.id, 10);
+    if (!id) return;
+    if (!(await showConfirm('Eliminar composici\u00f3n', '\u00bfEliminar esta composici\u00f3n guardada? Esta acci\u00f3n no se puede deshacer.', 'Eliminar'))) return;
+    setStatus('Eliminando composici\u00f3n...', '');
     try {
       const res = await fetch(DELETE_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': CSRF },
-        body: JSON.stringify({ id: state.id })
+        body: JSON.stringify({ id: id })
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setStatus(data.error || 'No se pudo eliminar la composición.', 'err');
+        setStatus(data.error || 'No se pudo eliminar la composici\u00f3n.', 'err');
         return;
       }
-      setStatus('Composición eliminada.', 'ok');
-      window.location.href = window.location.pathname + '?nueva=1';
+      setStatus('Composici\u00f3n eliminada.', 'ok');
+      if (state.id && id === state.id) {
+        window.location.href = window.location.pathname + '?nueva=1';
+      } else {
+        window.location.reload();
+      }
     } catch (err) {
-      setStatus('Error de conexión al eliminar.', 'err');
+      setStatus('Error de conexi\u00f3n al eliminar.', 'err');
     }
   }
 
-  /* ------------------ Fondo ------------------ */
+/* ------------------ Fondo ------------------ */
 
   function bgCssUrl(url) {
     return 'url("' + String(url || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '")';
@@ -1335,7 +1391,7 @@
 
   async function deleteAsset(media) {
     if (!media) return;
-    if (!(await showConfirm('Eliminar archivo', '?Eliminar "' + (media.title || 'este archivo') + '" de la galer?a? Tambi?n se quitar? de las capas y fondos que lo usen.', 'Eliminar'))) return;
+    if (!(await showConfirm('Eliminar archivo', '\u00bfEliminar "' + (media.title || 'este archivo') + '" de la galer\u00eda? Tambi\u00e9n se quitar\u00e1 de las capas y fondos que lo usen.', 'Eliminar'))) return;
     setStatus('Eliminando archivo...', '');
     try {
       const res = await fetch(assetDeleteUrl(media.id), {
@@ -1428,7 +1484,7 @@
   async function deleteSelectedAssets() {
     const ids = (state.selectedAssetIds || []).slice();
     if (!ids.length) return;
-    if (!(await showConfirm('Eliminar archivos', '?Eliminar ' + ids.length + ' archivo(s) seleccionado(s)? Tambi?n se quitar?n de las capas y fondos que los usen.', 'Eliminar'))) return;
+    if (!(await showConfirm('Eliminar archivos', '\u00bfEliminar ' + ids.length + ' archivo(s) seleccionado(s)? Tambi?n se quitar?n de las capas y fondos que los usen.', 'Eliminar'))) return;
     setStatus('Eliminando archivos...', '');
     try {
       const res = await fetch(ASSETS_DELETE_URL, {
@@ -1467,7 +1523,7 @@
       }
       setStatus((data.deleted || ids.length) + ' archivo(s) eliminado(s).', 'ok');
     } catch (err) {
-      setStatus('Error de conexi?n al eliminar.', 'err');
+      setStatus('Error de conexi\u00f3n al eliminar.', 'err');
     }
   }
 
@@ -1497,7 +1553,7 @@
           '<span class="gtype">' + (m.type === 'video' ? 'VIDEO' : 'IMAGEN') + '</span>' +
           '<span class="gres" data-res-id="' + m.id + '"' + (resShort ? '' : ' hidden') + '>' + esc(resShort) + '</span>' +
           '<label class="gselect" title="Seleccionar para eliminar"' + (state.selectMode ? '' : ' style="display:none;"') + '><input type="checkbox" data-gsel' + (selectedForDelete ? ' checked' : '') + '></label>' +
-          '<button type="button" class="gdel" data-gdel title="Eliminar de la galer?a" aria-label="Eliminar archivo" draggable="false">?</button>' +
+          '<button type="button" class="gdel" data-gdel title="Eliminar de la galer\u00eda" aria-label="Eliminar archivo" draggable="false">&times;</button>' +
         '</div>' +
         '<div class="gname" title="' + esc(m.title) + '">' + esc(m.title) + '</div>';
       const delBtn = el.querySelector('[data-gdel]');
@@ -1702,10 +1758,33 @@
     bindInspector();
     bindDropZones();
 
-    document.getElementById('btnSave').onclick = saveComposition;
+    document.getElementById('btnSave').onclick = async function () {
+      const data = await saveComposition();
+      if (data && data.id) {
+        window.location.href = window.location.pathname + '?comp=' + encodeURIComponent(data.id);
+      }
+    };
     document.getElementById('btnLaunch').onclick = launch;
-    document.getElementById('btnStop').onclick = stopLive;
-    if (btnDelete) btnDelete.onclick = deleteComposition;
+    // Acciones por fila en "Composici?n guardada"
+    document.addEventListener('click', function (ev) {
+      var delBtn = ev.target.closest ? ev.target.closest('[data-delete-comp]') : null;
+      if (delBtn) {
+        ev.preventDefault();
+        deleteComposition(delBtn.getAttribute('data-delete-comp'));
+        return;
+      }
+      var stopBtn = ev.target.closest ? ev.target.closest('[data-stop-comp]') : null;
+      if (stopBtn) {
+        ev.preventDefault();
+        stopLive();
+        return;
+      }
+      var actBtn = ev.target.closest ? ev.target.closest('[data-activate-comp]') : null;
+      if (actBtn) {
+        ev.preventDefault();
+        activateComposition(actBtn.getAttribute('data-activate-comp'));
+      }
+    });
     if (triggerEl) {
       triggerEl.addEventListener('change', syncTriggerHint);
       syncTriggerHint();
@@ -1809,6 +1888,16 @@
     if (qPair34) qPair34.addEventListener('click', function () { setMode('pairs_12_34', false); setTargetSlot('pair_34'); });
     const qAll4 = document.getElementById('btnAll4');
     if (qAll4) qAll4.addEventListener('click', function () { setMode('panoramic_1234', false); setTargetSlot('all_1234'); });
+    const modeSelect = document.getElementById('compModeSelect');
+    if (modeSelect) {
+      modeSelect.addEventListener('change', function () {
+        const m = modeSelect.value;
+        setMode(m, false);
+        setTargetSlot(defaultSlotForMode(m));
+      });
+      // sync initial
+      modeSelect.value = state.mode || 'single';
+    }
 
     if (slotEl) {
       slotEl.addEventListener('change', function () {
@@ -1877,17 +1966,17 @@
     bindUi();
     if (compBarNote) {
       compBarNote.textContent = state.id
-        ? 'Editando composici?n guardada.'
-        : 'Elige una composici?n guardada o crea una nueva.';
+        ? 'Editando composici\u00f3n guardada.'
+        : 'Elige una composici\u00f3n guardada o crea una nueva.';
     }
 
-    // Apertura autom?tica: al crear nueva (?nueva=1) o sin composici?n activa.
+    // Apertura autom?tica: al crear nueva (?nueva=1) o sin composici\u00f3n activa.
     try {
       var params = new URLSearchParams(window.location.search || '');
       var wantsNew = params.get('nueva') === '1';
       var hasComp = !!params.get('comp');
       var editorPanel = document.getElementById('editorPanel');
-      var editorVisible = editorPanel && !editorPanel.classList.contains('is-hidden');
+      var editorVisible = editorPanel && !editorPanel.classList.contains('is-hidden') && editorPanel.style.display !== 'none' && getComputedStyle(editorPanel).display !== 'none';
       if (editorVisible && (wantsNew || hasComp || !state.id)) {
         setTimeout(function () {
           if (editorPanel && editorPanel.scrollIntoView) {

@@ -566,11 +566,13 @@ def category_composition(request, pk):
             ]
         }
 
+    show_editor = bool(current) or request.GET.get("nueva") == "1"
     return render(request, "pantallas/category_composition.html", {
         "category": category,
         "screens": screens,
         "compositions": compositions,
         "current": current,
+        "show_editor": show_editor,
         "wall_passes": wall_passes,
         "has_wall_passes": bool(wall_passes),
         "playback_trigger": playback_trigger,
