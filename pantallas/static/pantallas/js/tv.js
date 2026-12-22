@@ -29,6 +29,211 @@
 
     debug("URL: " + window.location.href + "\nPlaylist: " + playlistUrl + "\nEstado: cargando...");
 
+    // ---------------------------------------------------------------------
+    // Anti-bloqueo: reanudar al despertar, wake lock, audio silencioso y un
+    // watchdog global con jitter para que las 4 TVs no recarguen a la vez.
+    // Todo es optional: si el TV no lo soporta, se ignora con try/catch.
+    // ---------------------------------------------------------------------
+    var GLOBAL_STALL_MS = 5 * 60 * 1000;
+    var RELOAD_WINDOW_MS = 15 * 60 * 1000;
+    var RELOAD_KEY = "tvwise.reload.state";
+    var lastProgressAt = Date.now();
+    var reloadTimer = null;
+    var wakeLock = null;
+    var keepAliveAudio = null;
+    var lastResumeAt = 0;
+    var videoAdvancing = false;
+    var globalWatchDog = null;
+
+    function markProgress() {
+        lastProgressAt = Date.now();
+        if (reloadTimer) {
+            clearTimeout(reloadTimer);
+            reloadTimer = null;
+        }
+    }
+
+    function releaseVideo() {
+        videoAdvancing = false;
+        var stage = document.getElementById("stage");
+        if (!stage || !stage.querySelector) {
+            return;
+        }
+        var video = stage.querySelector("video");
+        if (!video) {
+            return;
+        }
+        try { video.pause(); } catch (e) {}
+        try { video.removeAttribute("src"); video.load(); } catch (e) {}
+    }
+
+    function requestWakeLock() {
+        try {
+            if (!navigator.wakeLock || !navigator.wakeLock.request || wakeLock) {
+                return;
+            }
+            var result = navigator.wakeLock.request("screen");
+            if (!result || !result.then) {
+                return;
+            }
+            result.then(function (lock) {
+                wakeLock = lock;
+                if (lock.addEventListener) {
+                    lock.addEventListener("release", function () { wakeLock = null; });
+                }
+            }).catch(function () {});
+        } catch (e) {}
+    }
+
+    function buildSilentWavUri() {
+        try {
+            var rate = 8000;
+            var samples = 2000; // 0,25 s de silencio, loop continuo
+            var bytes = new Array(44 + samples);
+
+            function ascii(offset, text) {
+                for (var i = 0; i < text.length; i++) {
+                    bytes[offset + i] = text.charCodeAt(i);
+                }
+            }
+            function put16(offset, value) {
+                bytes[offset] = value & 255;
+                bytes[offset + 1] = (value >> 8) & 255;
+            }
+            function put32(offset, value) {
+                put16(offset, value & 65535);
+                put16(offset + 2, (value >> 16) & 65535);
+            }
+
+            ascii(0, "RIFF");
+            put32(4, 36 + samples);
+            ascii(8, "WAVE");
+            ascii(12, "fmt ");
+            put32(16, 16);
+            put16(20, 1);       // PCM
+            put16(22, 1);       // mono
+            put32(24, rate);
+            put32(28, rate);    // byte rate (1 canal * 8 bits / 8)
+            put16(32, 1);       // block align
+            put16(34, 8);       // bits por muestra
+            ascii(36, "data");
+            put32(40, samples);
+            for (var n = 0; n < samples; n++) {
+                bytes[44 + n] = 128; // silencio en PCM de 8 bits sin signo
+            }
+
+            var binary = "";
+            for (var j = 0; j < bytes.length; j++) {
+                binary += String.fromCharCode(bytes[j]);
+            }
+            return "data:audio/wav;base64," + btoa(binary);
+        } catch (e) {
+            return "";
+        }
+    }
+
+    function startKeepAliveAudio() {
+        try {
+            if (!keepAliveAudio) {
+                var uri = buildSilentWavUri();
+                if (!uri) {
+                    return;
+                }
+                keepAliveAudio = document.createElement("audio");
+                keepAliveAudio.id = "tvwise-keepalive";
+                keepAliveAudio.muted = true;
+                keepAliveAudio.defaultMuted = true;
+                keepAliveAudio.loop = true;
+                keepAliveAudio.preload = "auto";
+                keepAliveAudio.setAttribute("muted", "");
+                keepAliveAudio.setAttribute("loop", "");
+                keepAliveAudio.src = uri;
+                document.body.appendChild(keepAliveAudio);
+            }
+            var promise = keepAliveAudio.play();
+            if (promise && promise.catch) {
+                promise.catch(function () {});
+            }
+        } catch (e) {}
+    }
+
+    function resumeAfterWake() {
+        var now = Date.now();
+        if (now - lastResumeAt < 3000) {
+            return;
+        }
+        lastResumeAt = now;
+        markProgress();
+        requestWakeLock();
+        startKeepAliveAudio();
+
+        var stage = document.getElementById("stage");
+        if (stage && stage.querySelector) {
+            var video = stage.querySelector("video");
+            if (video && video.paused && !video.ended) {
+                try {
+                    var promise = video.play();
+                    if (promise && promise.catch) {
+                        promise.catch(function () {});
+                    }
+                } catch (e) {}
+            }
+        }
+        checkVersion();
+    }
+
+    document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) {
+            resumeAfterWake();
+        }
+    });
+    window.addEventListener("focus", resumeAfterWake);
+    window.addEventListener("online", resumeAfterWake);
+
+    function scheduleReload(reason) {
+        if (reloadTimer) {
+            return;
+        }
+        var now = Date.now();
+        var state = null;
+        try {
+            state = JSON.parse(sessionStorage.getItem(RELOAD_KEY) || "null");
+        } catch (e) {}
+        if (!state || typeof state.count !== "number" ||
+                typeof state.first !== "number" || now - state.first > RELOAD_WINDOW_MS) {
+            state = { count: 0, first: now };
+        }
+        if (state.count >= 3) {
+            debug("Watchdog global: se agotaron los 3 reinicios (" + reason + ")");
+            return;
+        }
+        state.count += 1;
+        try {
+            sessionStorage.setItem(RELOAD_KEY, JSON.stringify(state));
+        } catch (e) {}
+
+        var jitter = 4000 + Math.floor(Math.random() * 8000);
+        debug("Watchdog global: recargando en " + Math.round(jitter / 1000) + "s (" + reason + ")");
+        reloadTimer = setTimeout(function () {
+            window.location.reload();
+        }, jitter);
+    }
+
+    function globalWatchDogTick() {
+        if (document.hidden || reloadTimer) {
+            return;
+        }
+        if (videoAdvancing) {
+            markProgress();
+            return;
+        }
+        var stalled = Date.now() - lastProgressAt;
+        if (stalled < GLOBAL_STALL_MS) {
+            return;
+        }
+        scheduleReload("sin progreso " + Math.round(stalled / 1000) + "s");
+    }
+
     function isFullscreen() {
         return !!(
             document.fullscreenElement ||
@@ -79,12 +284,31 @@
     document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
     document.addEventListener("mozfullscreenchange", updateFullscreenButton);
 
-    requestFullscreen();
+    // No solicitar fullscreen autom?tico: los navegadores lo bloquean sin gesto del usuario.
+    // Se solicita al tocar el bot?n o con la primera interacci?n.
+    function tryFullscreenOnce() {
+        if (isFullscreen()) return;
+        requestFullscreen();
+    }
+    document.addEventListener("click", tryFullscreenOnce, { once: false });
+    document.addEventListener("touchend", tryFullscreenOnce, { once: false });
+    document.addEventListener("keydown", tryFullscreenOnce, { once: false });
+
     setTimeout(updateFullscreenButton, 1500);
 
     function withCacheBust(url) {
         var sep = url.indexOf("?") >= 0 ? "&" : "?";
         return url + sep + "_=" + new Date().getTime();
+    }
+
+    var versionTimer = null;
+
+    function scheduleVersionCheck(seconds) {
+        if (versionTimer) {
+            clearTimeout(versionTimer);
+        }
+        var ms = Math.max(1, parseInt(seconds, 10) || 5) * 1000;
+        versionTimer = setTimeout(function () { checkVersion(); }, ms);
     }
 
     function checkVersion() {
@@ -99,6 +323,7 @@
 
             try {
                 var data = JSON.parse(xhr.responseText);
+                markProgress();
 
                 if (!lastVersion) {
                     lastVersion = data.version;
@@ -118,7 +343,10 @@
                         loadPlaylist();
                     }
                 }
-            } catch (error) {}
+                scheduleVersionCheck(data.poll_seconds);
+            } catch (error) {
+                scheduleVersionCheck(5);
+            }
         };
 
         xhr.send();
@@ -182,13 +410,15 @@
         phase: '',
         blockType: '',
         manualTimer: null,
-        scheduleTimer: null
+        scheduleTimer: null,
+        skippedKey: ''
     };
 
     window.TVWisePlayback = { phase: 'content', blockType: '' };
 
     function stopPlayback(stopStage) {
         playGen += 1;
+        releaseVideo();
         clearTimeout(timer);
         if (watchDog) {
             clearInterval(watchDog);
@@ -289,6 +519,7 @@
         var items = comp.items || [];
         var pending = 0;
         var shown = false;
+        var matchedItems = 0;
         function showLayer() {
             if (shown) return;
             shown = true;
@@ -307,9 +538,10 @@
             var info = groupInfoForSlot(raw.slot || '');
             var localIndex = groupIndex - info.start;
             if (localIndex < 0 || localIndex >= info.count) continue;
-            // Coords en % de una pantalla (100 = 1 pantalla). Se desplaza por pantalla del grupo.
+            matchedItems += 1;
+            // El servidor ya env?a coords recortadas al % de esta pantalla.
             var it = Object.assign({}, raw);
-            it.x_pct = (parseFloat(raw.x_pct) || 0) - (localIndex * 100);
+            it.x_pct = parseFloat(raw.x_pct) || 0;
             it.y_pct = parseFloat(raw.y_pct) || 0;
             it.w_pct = parseFloat(raw.w_pct) || 100;
             it.h_pct = parseFloat(raw.h_pct) || 100;
@@ -368,6 +600,11 @@
                 img.alt = it.title || '';
                 layer.appendChild(img);
             }
+        }
+        // Si esta pantalla no tiene items para esta composici?n, no tapar el contenido.
+        if (matchedItems === 0) {
+            hideCompositionDom();
+            return false;
         }
         // Mostrar de inmediato (el guard de key evita reconstrucciones/parpadeo).
         showLayer();
@@ -441,6 +678,7 @@
         setPlaybackPhase(phase, phase === 'content' ? '' : phase);
 
         if (phase === 'content') {
+            compositionState.skippedKey = '';
             hideCompositionDom();
             stopPlayback(false);
             index = 0;
@@ -449,8 +687,23 @@
         }
 
         if (phase === 'composition') {
+            var block = currentSequenceBlock();
+            var blockKey = block ? ('comp:' + (block.start_ms || 0) + ':' + (block.duration_ms || 0)) : 'comp:manual';
+            if (compositionState.skippedKey === blockKey) {
+                // Esta pantalla ya determin? que no tiene items para este bloque.
+                setPlaybackPhase('content', '');
+                return;
+            }
             stopPlayback(true);
-            renderCompositionDom(compositionState.data);
+            var rendered = renderCompositionDom(compositionState.data);
+            if (!rendered) {
+                // Esta pantalla no tiene items en la composici?n: seguir con contenido.
+                compositionState.skippedKey = blockKey;
+                setPlaybackPhase('content', '');
+                stopPlayback(false);
+                index = 0;
+                showItem();
+            }
             return;
         }
 
@@ -467,7 +720,10 @@
             return;
         }
         if (phase === 'composition') {
-            renderCompositionDom(compositionState.data);
+            var rendered = renderCompositionDom(compositionState.data);
+            if (!rendered) {
+                setSchedulePhase('content');
+            }
         }
     }
 
@@ -502,7 +758,7 @@
         compositionState.fetchLocal = Date.now();
         compositionState.serverAtFetch = (data.wall && data.wall.server_time_ms) || (comp && comp.server_time_ms) || (data.playback && data.playback.server_time_ms) || 0;
 
-        // Composición manual legacy (one-shot): mantener compatibilidad.
+        // Composici?n manual legacy (one-shot): mantener compatibilidad.
         if (comp && comp.active && comp.trigger === 'manual') {
             stopScheduleTimer();
             compositionState.schedule = null;
@@ -510,7 +766,13 @@
             setPlaybackPhase('composition', 'composition');
             stopManualTimer();
             stopPlayback(false);
-            renderCompositionDom(data);
+            var renderedManual = renderCompositionDom(data);
+            if (!renderedManual) {
+                // Esta pantalla no tiene items en la composici?n: no bloquear.
+                setPlaybackPhase('content', '');
+                stopPlayback(false);
+                return false;
+            }
             var serverNow = comp.server_time_ms || 0;
             var endsAt = comp.ends_at_ms || 0;
             var localEnds = Date.now() + Math.max(0, endsAt - serverNow);
@@ -546,6 +808,7 @@
 
     function loadPlaylist() {
         requestPlaylist(function (data) {
+            markProgress();
             notifyChrome(data);
 
             var wasCompActive = compositionState.active;
@@ -635,6 +898,7 @@
             watchDog = null;
         }
         isPlaying = false;
+        releaseVideo();
 
         var stage = document.getElementById("stage");
         var message = document.createElement("div");
@@ -691,6 +955,8 @@
             }
 
             advanced = true;
+            markProgress();
+            releaseVideo();
             clearTimeout(timer);
             if (watchDog) {
                 clearInterval(watchDog);
@@ -819,6 +1085,7 @@
                     }
                 }
 
+                videoAdvancing = !!(started && stagnantTicks === 0 && !video.paused && !video.ended);
                 lastTime = ct;
             }, 1000);
 
@@ -859,8 +1126,11 @@
     }
 
     checkVersion();
-    setInterval(checkVersion, 5000);
 
     loadPlaylist();
     setInterval(loadPlaylist, 60000);
+
+    requestWakeLock();
+    startKeepAliveAudio();
+    globalWatchDog = setInterval(globalWatchDogTick, 15000);
 })();

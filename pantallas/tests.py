@@ -1,9 +1,11 @@
 import os
 import shutil
 import tempfile
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
@@ -901,3 +903,203 @@ class WallPassTests(TestCase):
         response = self.client.post(bg_url, {"bg_color": "#112233"})
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("pantallas:login"), response.url)
+
+
+class AdminOnlyTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.admin = User.objects.create_user(
+            username="admin",
+            password="ClaveAdmin!2026",
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.operator = User.objects.create_user(
+            username="operador",
+            password="ClaveOperador!2026",
+        )
+        self.category = ScreenCategory.objects.create(name="barra", active=False)
+        self.screen = Screen.objects.create(
+            name="1", category=self.category, active=False
+        )
+
+    def login_admin(self):
+        self.client.force_login(self.admin)
+
+    def login_operator(self):
+        self.client.force_login(self.operator)
+
+    def test_operator_cannot_use_admin_pages(self):
+        self.login_operator()
+        get_urls = [
+            reverse("pantallas:settings"),
+            reverse("pantallas:users_manage"),
+        ]
+        for url in get_urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 403)
+
+        post_urls = [
+            reverse("pantallas:settings_action"),
+            reverse("pantallas:user_create"),
+            reverse("pantallas:user_role_update", args=[self.operator.pk]),
+            reverse("pantallas:user_delete", args=[self.operator.pk]),
+        ]
+        for url in post_urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.post(url).status_code, 403)
+
+    def test_admin_can_use_admin_pages(self):
+        self.login_admin()
+        self.assertEqual(self.client.get(reverse("pantallas:settings")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("pantallas:users_manage")).status_code, 200)
+
+    def test_role_select_creates_admin_and_operator(self):
+        self.login_admin()
+        url = reverse("pantallas:user_create")
+
+        admin_response = self.client.post(url, {
+            "username": "nuevo_admin",
+            "password": "ClaveNueva!2026",
+            "role": "admin",
+        })
+        self.assertEqual(admin_response.status_code, 200)
+        created_admin = get_user_model().objects.get(username="nuevo_admin")
+        self.assertTrue(created_admin.is_staff)
+        self.assertTrue(created_admin.is_superuser)
+
+        operator_response = self.client.post(url, {
+            "username": "nuevo_operador",
+            "password": "ClaveOperador2!2026",
+            "role": "operator",
+        })
+        self.assertEqual(operator_response.status_code, 200)
+        created_operator = get_user_model().objects.get(username="nuevo_operador")
+        self.assertFalse(created_operator.is_staff)
+        self.assertFalse(created_operator.is_superuser)
+
+    def test_role_select_updates_role(self):
+        self.login_admin()
+        url = reverse("pantallas:user_role_update", args=[self.operator.pk])
+
+        promoted = self.client.post(url, {"role": "admin"})
+        self.assertEqual(promoted.status_code, 200)
+        self.operator.refresh_from_db()
+        self.assertTrue(self.operator.is_staff)
+        self.assertTrue(self.operator.is_superuser)
+
+        demoted = self.client.post(url, {"role": "operator"})
+        self.assertEqual(demoted.status_code, 200)
+        self.operator.refresh_from_db()
+        self.assertFalse(self.operator.is_staff)
+        self.assertFalse(self.operator.is_superuser)
+
+    def test_user_create_rejects_weak_password(self):
+        self.login_admin()
+        response = self.client.post(reverse("pantallas:user_create"), {
+            "username": "debil",
+            "password": "admin",
+            "role": "operator",
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(get_user_model().objects.filter(username="debil").exists())
+
+    def test_cannot_change_own_role_or_delete_self(self):
+        self.login_admin()
+        user_url = reverse("pantallas:user_role_update", args=[self.admin.pk])
+        delete_url = reverse("pantallas:user_delete", args=[self.admin.pk])
+
+        self.assertEqual(self.client.post(user_url, {"role": "operator"}).status_code, 400)
+        self.assertEqual(self.client.post(delete_url).status_code, 400)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_staff)
+
+    def test_settings_enable_disable_and_regen_tokens(self):
+        self.login_admin()
+        url = reverse("pantallas:settings_action")
+
+        self.client.post(url, {"action": "enable_categories"})
+        self.client.post(url, {"action": "enable_screens"})
+        self.category.refresh_from_db()
+        self.screen.refresh_from_db()
+        self.assertTrue(self.category.active)
+        self.assertTrue(self.screen.active)
+
+        old_token = self.screen.access_token
+        self.client.post(url, {"action": "regen_tokens"})
+        self.screen.refresh_from_db()
+        self.assertNotEqual(self.screen.access_token, old_token)
+
+        self.client.post(url, {"action": "disable_screens"})
+        self.screen.refresh_from_db()
+        self.assertFalse(self.screen.active)
+
+    def test_disabling_screens_empties_the_playlist(self):
+        self.category.active = True
+        self.category.save()
+        self.screen.active = True
+        self.screen.save()
+
+        media = MediaItem.objects.create(
+            title="Promo",
+            file="tvwise/media/fake.png",
+            file_type=MediaItem.FILE_PHOTO,
+        )
+        media.screens.add(self.screen)
+        playlist_url = (
+            reverse("pantallas:playlist_screen", args=[self.screen.code])
+            + "?t=" + self.screen.access_token
+        )
+
+        self.assertEqual(len(self.client.get(playlist_url).json()["items"]), 1)
+
+        action_url = reverse("pantallas:settings_action")
+        self.login_admin()
+        self.client.post(action_url, {"action": "disable_screens"})
+        self.assertEqual(len(self.client.get(playlist_url).json()["items"]), 0)
+
+        self.client.post(action_url, {"action": "enable_screens"})
+        self.assertEqual(len(self.client.get(playlist_url).json()["items"]), 1)
+
+    def test_login_uses_external_css(self):
+        response = self.client.get(reverse("pantallas:login"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "pantallas/css/auth.css")
+        self.assertNotContains(response, "<style")
+
+    def test_setup_barra_is_idempotent(self):
+        call_command("setup_barra", verbosity=0)
+        call_command("setup_barra", verbosity=0)
+
+        self.assertEqual(ScreenCategory.objects.filter(name="barra").count(), 1)
+        screens = Screen.objects.filter(category__name="barra").order_by("position")
+        self.assertEqual(list(screens.values_list("name", flat=True)), ["1", "2", "3", "4"])
+        self.assertEqual(list(screens.values_list("code", flat=True)), ["1", "2", "3", "4"])
+
+
+class ViewerWatchdogTests(TestCase):
+    """El visor no tiene runner JS: verificamos que el anti-bloqueo siga presente."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        base = Path(__file__).resolve().parent
+        cls.tv_js = (base / "static/pantallas/js/tv.js").read_text(encoding="utf-8")
+        cls.tv_html = (base / "templates/pantallas/tv.html").read_text(encoding="utf-8")
+
+    def test_viewer_has_anti_lock_measures(self):
+        for marker in (
+            'addEventListener("visibilitychange"',
+            'window.addEventListener("focus"',
+            'wakeLock.request("screen")',
+            'buildSilentWavUri',
+            'GLOBAL_STALL_MS',
+            'sessionStorage.getItem(RELOAD_KEY)',
+            'Math.random() * 8000',
+            'removeAttribute("src")',
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, self.tv_js)
+
+    def test_viewer_serves_current_script_version(self):
+        self.assertIn("pantallas/js/tv.js' %}?v=10", self.tv_html)

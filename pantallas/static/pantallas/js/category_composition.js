@@ -163,6 +163,40 @@
     statusEl.textContent = msg || '';
     statusEl.className = 'cp-status' + (kind ? ' ' + kind : '');
   }
+
+  function showConfirm(title, message, okLabel) {
+    return new Promise(function (resolve) {
+      var overlay = document.createElement('div');
+      overlay.className = 'confirm-modal';
+      overlay.innerHTML =
+        '<div class="confirm-card" role="dialog" aria-modal="true">' +
+          '<div class="confirm-head">' +
+            '<div class="confirm-icon">!</div>' +
+            '<div><strong class="confirm-title"></strong><p class="confirm-msg"></p></div>' +
+          '</div>' +
+          '<div class="confirm-actions">' +
+            '<button type="button" class="btn sm confirm-cancel">Cancelar</button>' +
+            '<button type="button" class="btn sm danger confirm-ok"></button>' +
+          '</div>' +
+        '</div>';
+      overlay.querySelector('.confirm-title').textContent = title || 'Confirmar';
+      overlay.querySelector('.confirm-msg').textContent = message || '';
+      overlay.querySelector('.confirm-ok').textContent = okLabel || 'Eliminar';
+      function close(val) {
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        document.removeEventListener('keydown', onKey);
+        resolve(val);
+      }
+      function onKey(e) { if (e.key === 'Escape') close(false); }
+      overlay.addEventListener('click', function (e) { if (e.target === overlay) close(false); });
+      overlay.querySelector('.confirm-cancel').addEventListener('click', function () { close(false); });
+      overlay.querySelector('.confirm-ok').addEventListener('click', function () { close(true); });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(overlay);
+      var ok = overlay.querySelector('.confirm-ok');
+      if (ok && ok.focus) ok.focus();
+    });
+  }
   function defaultSlotForMode(mode) {
     if (mode === 'panoramic_1234') return 'all_1234';
     if (mode === 'pairs_12_34') return 'pair_12';
@@ -1176,7 +1210,7 @@
 
   async function deleteComposition() {
     if (!state.id) return;
-    if (!window.confirm('¿Eliminar esta composición guardada? Esta acción no se puede deshacer.')) return;
+    if (!(await showConfirm('Eliminar composici?n', '?Eliminar esta composici?n guardada? Esta acci?n no se puede deshacer.', 'Eliminar'))) return;
     setStatus('Eliminando composición...', '');
     try {
       const res = await fetch(DELETE_URL, {
@@ -1301,7 +1335,7 @@
 
   async function deleteAsset(media) {
     if (!media) return;
-    if (!window.confirm('¿Eliminar "' + (media.title || 'este archivo') + '" de la galería? También se quitará de las capas y fondos que lo usen.')) return;
+    if (!(await showConfirm('Eliminar archivo', '?Eliminar "' + (media.title || 'este archivo') + '" de la galer?a? Tambi?n se quitar? de las capas y fondos que lo usen.', 'Eliminar'))) return;
     setStatus('Eliminando archivo...', '');
     try {
       const res = await fetch(assetDeleteUrl(media.id), {
@@ -1394,7 +1428,7 @@
   async function deleteSelectedAssets() {
     const ids = (state.selectedAssetIds || []).slice();
     if (!ids.length) return;
-    if (!window.confirm('?Eliminar ' + ids.length + ' archivo(s) seleccionado(s)? Tambi?n se quitar?n de las capas y fondos que los usen.')) return;
+    if (!(await showConfirm('Eliminar archivos', '?Eliminar ' + ids.length + ' archivo(s) seleccionado(s)? Tambi?n se quitar?n de las capas y fondos que los usen.', 'Eliminar'))) return;
     setStatus('Eliminando archivos...', '');
     try {
       const res = await fetch(ASSETS_DELETE_URL, {
@@ -1826,7 +1860,7 @@
 
   /* ------------------ Init ------------------ */
 
-  function init() {
+    function init() {
     state.targetSlot = defaultSlotForMode(state.mode);
     if (modeEl) modeEl.value = state.mode;
     if (groupChip) groupChip.textContent = MODE_LABELS[state.mode] || state.mode;
@@ -1843,9 +1877,29 @@
     bindUi();
     if (compBarNote) {
       compBarNote.textContent = state.id
-        ? 'Editando composición guardada.'
-        : 'Elige una composición guardada o crea una nueva.';
+        ? 'Editando composici?n guardada.'
+        : 'Elige una composici?n guardada o crea una nueva.';
     }
+
+    // Apertura autom?tica: al crear nueva (?nueva=1) o sin composici?n activa.
+    try {
+      var params = new URLSearchParams(window.location.search || '');
+      var wantsNew = params.get('nueva') === '1';
+      var hasComp = !!params.get('comp');
+      var editorPanel = document.getElementById('editorPanel');
+      var editorVisible = editorPanel && !editorPanel.classList.contains('is-hidden');
+      if (editorVisible && (wantsNew || hasComp || !state.id)) {
+        setTimeout(function () {
+          if (editorPanel && editorPanel.scrollIntoView) {
+            editorPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+          if (nameEl && typeof nameEl.focus === 'function') {
+            nameEl.focus({ preventScroll: true });
+            if (nameEl.select) try { nameEl.select(); } catch (e) {}
+          }
+        }, 120);
+      }
+    } catch (e) {}
   }
 
   init();

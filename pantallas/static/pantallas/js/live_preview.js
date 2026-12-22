@@ -1,4 +1,4 @@
-/* TVwise · Vista previa modal y miniaturas en vivo de las TVs */
+/* TVwise - Vista previa modal y miniaturas en vivo de las TVs */
 (function () {
     'use strict';
 
@@ -29,7 +29,6 @@
     window.openPreview = openPreview;
     window.closePreview = closePreview;
 
-    // Botones de vista previa y cierre declarativos.
     document.addEventListener('click', function (event) {
         var target = event.target;
         if (!target || !target.closest) return;
@@ -56,6 +55,73 @@
         if (event.key === 'Escape') closePreview();
     });
 
+    function renderCompositionPreview(box, comp) {
+        box.innerHTML = '';
+        box.style.position = box.style.position || 'relative';
+        box.style.overflow = 'hidden';
+        box.style.background = comp.background_color || '#000';
+
+        if (comp.background_image) {
+            var bg = document.createElement('div');
+            bg.style.position = 'absolute';
+            bg.style.inset = '0';
+            bg.style.backgroundImage = "url('" + String(comp.background_image).replace(/'/g, '%27') + "')";
+            bg.style.backgroundSize = 'cover';
+            bg.style.backgroundPosition = 'center';
+            box.appendChild(bg);
+        }
+
+        var items = comp.items || [];
+        if (!items.length) {
+            var empty = document.createElement('span');
+            empty.className = 'preview-empty';
+            empty.textContent = 'Composici?n activa';
+            box.appendChild(empty);
+            return;
+        }
+
+        items.forEach(function (it) {
+            if (!it || !it.url) return;
+            var mediaType = it.media_type || it.type || 'image';
+            var el;
+            if (mediaType === 'video') {
+                el = document.createElement('video');
+                el.src = it.url;
+                el.muted = true;
+                el.autoplay = true;
+                el.loop = true;
+                el.playsInline = true;
+                el.setAttribute('muted', '');
+                el.setAttribute('playsinline', '');
+                el.setAttribute('autoplay', '');
+                el.preload = 'metadata';
+            } else {
+                el = document.createElement('img');
+                el.src = it.url;
+                el.alt = it.title || '';
+                el.loading = 'lazy';
+                el.decoding = 'async';
+            }
+            el.className = 'comp-preview-item';
+            el.style.setProperty('position', 'absolute', 'important');
+            el.style.setProperty('left', (parseFloat(it.x_pct) || 0) + '%', 'important');
+            el.style.setProperty('top', (parseFloat(it.y_pct) || 0) + '%', 'important');
+            el.style.setProperty('width', (parseFloat(it.w_pct) || 100) + '%', 'important');
+            el.style.setProperty('height', (parseFloat(it.h_pct) || 100) + '%', 'important');
+            el.style.setProperty('max-width', 'none', 'important');
+            el.style.setProperty('max-height', 'none', 'important');
+            el.style.setProperty('min-width', '0', 'important');
+            el.style.setProperty('min-height', '0', 'important');
+            el.style.setProperty('object-fit', it.fit || 'cover', 'important');
+            el.style.setProperty('object-position', 'center center', 'important');
+            el.style.setProperty('background', '#000', 'important');
+            box.appendChild(el);
+            if (el.tagName === 'VIDEO') {
+                try { var p = el.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+            }
+        });
+    }
+
     async function startMiniTvPreview(box) {
         var playlistUrl = box.dataset.playlistUrl;
         if (!playlistUrl) return;
@@ -73,7 +139,15 @@
                     { cache: 'no-store' }
                 );
                 var data = await response.json();
-                var items = data.items || [];
+
+                // Si hay composici?n activa para esta pantalla, mostrarla.
+                var comp = data && data.composition;
+                if (comp && comp.active && ((comp.items && comp.items.length) || comp.background_image)) {
+                    renderCompositionPreview(box, comp);
+                    return;
+                }
+
+                var items = (data && data.items) || [];
                 if (!items.length) {
                     box.innerHTML = '<span class="preview-empty">Sin contenido</span>';
                     return;
@@ -83,6 +157,7 @@
                     if (!items.length) return;
                     var item = items[index % items.length];
                     box.innerHTML = '';
+                    box.style.background = '';
                     if (item.type === 'video') {
                         var video = document.createElement('video');
                         video.src = item.url;
@@ -112,12 +187,12 @@
                 }
                 showNext();
             } catch (e) {
-                box.innerHTML = '<span class="preview-empty">Sin conexión</span>';
+                box.innerHTML = '<span class="preview-empty">Sin conexi?n</span>';
             }
         }
 
         loadAndPlay();
-        refreshTimer = setInterval(loadAndPlay, 60000);
+        refreshTimer = setInterval(loadAndPlay, 15000);
         box._livePreviewTimer = timer;
         box._livePreviewRefresh = refreshTimer;
     }

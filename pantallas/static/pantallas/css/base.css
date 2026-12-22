@@ -38,6 +38,7 @@ body {
 
 a { color: inherit; text-decoration: none; }
 img, video { max-width: 100%; display: block; }
+.screen-mini-visual .comp-preview-item { max-width: none; max-height: none; }
 button, input, select, textarea { font: inherit; }
 input, select, textarea { max-width: 100%; }
 
@@ -460,8 +461,8 @@ input, select, textarea { max-width: 100%; }
     margin-bottom: 12px;
     overflow: hidden;
 }
-.screen-mini-visual img,
-.screen-mini-visual video {
+.screen-mini-visual img:not(.comp-preview-item),
+.screen-mini-visual video:not(.comp-preview-item) {
     width: 100%;
     height: 100%;
     object-fit: contain;

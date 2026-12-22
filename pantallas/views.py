@@ -2,8 +2,11 @@ import json
 import io
 import os
 import re
+from functools import wraps
 from hashlib import sha1
 
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import F
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
@@ -24,6 +27,28 @@ from .models import (
 )
 
 User = get_user_model()
+
+
+def admin_required(view_func):
+    """Solo administradores (is_staff). Los operadores reciben 403, no un redirect."""
+    @wraps(view_func)
+    @login_required
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_staff:
+            raise PermissionDenied("Acceso reservado a administradores.")
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped
+
+
+def _is_admin_post(request):
+    """Acepta el select 'role' de la UI y el legacy 'is_superuser' por compatibilidad."""
+    role = (request.POST.get("role") or "").strip().lower()
+    if role in {"admin", "administrador", "superuser", "true", "on", "1"}:
+        return True
+    if "role" in request.POST:
+        return False
+    return (request.POST.get("is_superuser") or "").strip().lower() in {"on", "true", "1"}
 
 
 @login_required
@@ -63,16 +88,36 @@ def favicon(request):
     return HttpResponse(status=204)
 
 
-@login_required
+@admin_required
 def settings_view(request):
     return render(request, "pantallas/settings.html")
 
 
-@login_required
+@admin_required
 @require_POST
 def settings_action(request):
     action = request.POST.get("action")
-    if action == "delete_categories":
+    if action == "enable_categories":
+        for category in ScreenCategory.objects.all():
+            category.active = True
+            category.save()
+    elif action == "disable_categories":
+        for category in ScreenCategory.objects.all():
+            category.active = False
+            category.save()
+    elif action == "enable_screens":
+        for screen in Screen.objects.all():
+            screen.active = True
+            screen.save()
+    elif action == "disable_screens":
+        for screen in Screen.objects.all():
+            screen.active = False
+            screen.save()
+    elif action == "regen_tokens":
+        for screen in Screen.objects.all():
+            screen.access_token = Screen._generate_access_token()
+            screen.save()
+    elif action == "delete_categories":
         ScreenCategory.objects.all().delete()
     elif action == "delete_media":
         MediaItem.objects.all().delete()
@@ -85,43 +130,58 @@ def settings_action(request):
     return redirect("pantallas:settings")
 
 
-@login_required
+@admin_required
 def users_manage(request):
     users = User.objects.all().order_by("-is_superuser", "username")
     return render(request, "pantallas/users.html", {"users": users})
 
 
-@login_required
+@admin_required
 @require_POST
 def user_create(request):
     username = request.POST.get("username", "").strip()
     password = request.POST.get("password", "")
-    is_superuser = request.POST.get("is_superuser") == "on"
+    is_admin = _is_admin_post(request)
     if not username or not password:
         return JsonResponse({"ok": False, "error": "Usuario y contraseña requeridos"}, status=400)
     if User.objects.filter(username=username).exists():
         return JsonResponse({"ok": False, "error": "El usuario ya existe"}, status=400)
-    user = User.objects.create_user(username=username, password=password, is_superuser=is_superuser)
+    try:
+        validate_password(password, user=User(username=username))
+    except ValidationError as exc:
+        return JsonResponse({"ok": False, "error": "; ".join(exc.messages)}, status=400)
+    user = User.objects.create_user(
+        username=username,
+        password=password,
+        is_staff=is_admin,
+        is_superuser=is_admin,
+    )
     return JsonResponse({"ok": True, "id": user.id, "username": user.username})
 
 
-@login_required
+@admin_required
 @require_POST
 def user_role_update(request, pk):
     user = get_object_or_404(User, pk=pk)
-    is_superuser = request.POST.get("is_superuser") == "true"
-    user.is_superuser = is_superuser
-    user.is_staff = is_superuser
+    if user == request.user:
+        return JsonResponse({"ok": False, "error": "No puedes cambiar tu propio rol"}, status=400)
+    is_admin = _is_admin_post(request)
+    if not is_admin and user.is_staff and User.objects.filter(is_staff=True).count() <= 1:
+        return JsonResponse({"ok": False, "error": "Debe quedar al menos un administrador"}, status=400)
+    user.is_superuser = is_admin
+    user.is_staff = is_admin
     user.save(update_fields=["is_superuser", "is_staff"])
     return JsonResponse({"ok": True})
 
 
-@login_required
+@admin_required
 @require_POST
 def user_delete(request, pk):
     user = get_object_or_404(User, pk=pk)
     if user == request.user:
         return JsonResponse({"ok": False, "error": "No puedes eliminarte a ti mismo"}, status=400)
+    if user.is_staff and User.objects.filter(is_staff=True).count() <= 1:
+        return JsonResponse({"ok": False, "error": "No puedes eliminar al último administrador"}, status=400)
     user.delete()
     return JsonResponse({"ok": True})
 
@@ -399,9 +459,6 @@ def _composition_payload_for_screen(screen, state):
             "order": it.order,
         })
 
-    if not items:
-        pass
-
     server_now = timezone.now()
     bg_url = ""
     if comp.background_asset_id and comp.background_asset and comp.background_asset.file:
@@ -409,6 +466,12 @@ def _composition_payload_for_screen(screen, state):
             bg_url = comp.background_asset.file.url
         except Exception:
             bg_url = ""
+
+    # Si esta pantalla no tiene capas que le correspondan, no activar la
+    # composici?n aqu? (evita pantallas negras cuando la comp va solo a otras).
+    if not items:
+        return None
+
     return {
         "active": True,
         "id": comp.id,
@@ -438,8 +501,7 @@ def category_composition(request, pk):
     else:
         if comp_id:
             current = category.compositions.filter(pk=comp_id).prefetch_related("items__media", "items__asset").first()
-        if not current and compositions:
-            current = compositions[0]
+        # No auto-seleccionar: el editor se muestra solo al crear (?nueva=1) o editar (?comp=).
 
     assets = list(CompositionAsset.objects.filter(category=category).order_by("-created_at", "-id")[:200])
     wall_passes = list(category.wall_passes.filter(active=True).order_by("order", "id"))
@@ -1184,22 +1246,6 @@ def tv_view(request, code):
     if token != screen.access_token:
         raise Http404()
 
-    items = list(MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id"))
-    data = []
-    for item in items:
-        data.append({
-            "id": item.id,
-            "title": item.title,
-            "url": item.file_url,
-            "type": "video" if item.file_type == "video" else "image",
-            "duration_seconds": item.duration_seconds,
-            "animation": item.animation,
-            "animation_duration_ms": item.animation_duration_ms,
-            "display_mode": item.display_mode,
-            "bg_color": item.bg_color,
-            "updated_at": item.updated_at.isoformat(),
-        })
-
     playlist_url = reverse("pantallas:playlist_screen", args=[code]) + f"?t={screen.access_token}"
     version_url = reverse("pantallas:playlist_version", args=[code]) + f"?t={screen.access_token}"
 
@@ -1385,7 +1431,10 @@ def playlist_json(request, code):
     if token != screen.access_token:
         raise Http404()
 
-    active_playlist_items = MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id")
+    screen_off = not screen.active or (screen.category_id and not screen.category.active)
+    active_playlist_items = MediaItem.objects.none() if screen_off else (
+        MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id")
+    )
     data = []
     for item in active_playlist_items:
         data.append({
@@ -1421,7 +1470,7 @@ def playlist_json(request, code):
     content_start_ms = 0
     master_content_ms = content_ms
 
-    if screen.category_id:
+    if screen.category_id and not screen_off:
         category = screen.category
         sync_enabled = True
         sync_layout = "sequence"
@@ -1555,11 +1604,14 @@ def playlist_version(request, code):
     if token != screen.access_token:
         raise Http404()
 
-    items = MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id")
+    screen_off = not screen.active or (screen.category_id and not screen.category.active)
+    items = MediaItem.objects.none() if screen_off else (
+        MediaItem.objects.filter(screens=screen, active=True).order_by("order", "id")
+    )
 
     screen_updated = (screen.updated_at).isoformat()
     poll_seconds = 15
-    if screen.category_id:
+    if screen.category_id and not screen_off:
         try:
             st = screen.category.composition_live
             if st and (st.composition_id or st.ends_at):
@@ -1576,7 +1628,13 @@ def playlist_version(request, code):
 
 
 def _build_playlist_version(items, screen=None):
-    parts = [str(screen.id) if screen else "0"]
+    if screen:
+        parts = [
+            f"screen:{screen.id}:{screen.updated_at.isoformat()}:{int(bool(screen.active))}:"
+            f"{screen.code}:{screen.position}:{screen.access_token}"
+        ]
+    else:
+        parts = ["screen:0"]
     for item in items:
         parts.append(f"{item.id}:{item.updated_at.isoformat()}:{item.order}")
     if screen and screen.category_id:
@@ -1587,6 +1645,10 @@ def _build_playlist_version(items, screen=None):
                 f"{p.timing}:{p.duration_ms}:{getattr(p,'interval_seconds',0)}:{int(bool(getattr(p,'pause_during_sequence',True)))}"
             )
         parts.append(f"bg:{category.bg_color}:{category.bg_image.name}")
+        parts.append(
+            f"cat:{int(bool(category.active))}:{int(bool(category.sync_enabled))}:"
+            f"{category.sync_layout}:{category.canvas_cols}:{category.canvas_rows}"
+        )
         parts.append(f"loop:{getattr(category,'loop_start_order','')}:{getattr(category,'loop_end_order','')}:{getattr(category,'loop_origin_at','') or ''}")
         try:
             st = category.composition_live

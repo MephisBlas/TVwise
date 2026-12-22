@@ -1345,3 +1345,98 @@ body.dragging-active * { cursor: grabbing !important; }
 .gselect input { width:14px; height:14px; margin:0; cursor:pointer; }
 .gcard.is-selected-delete { outline:2px solid #dc2626; outline-offset:1px; }
 #btnDeleteAssets { white-space:nowrap; }
+
+
+/* === Ajuste visual para parecerse a Recorridos (sin tocar JS/IDs) === */
+.cp { --primary: var(--red, #e11d48); --primary-dark: #be123c; --primary-soft: rgba(225,29,72,.06); --primary-line: rgba(225,29,72,.25); --text: var(--ink, #0a0a0a); --text-soft: #525252; --text-muted: #6b6b6b; --line: #e5e5e5; --radius: 10px; gap: 14px; }
+.cp .phead h1 { font-size: 1.35rem; }
+.cp .step { border-radius: 10px; box-shadow: none; }
+.cp .step-head { background: #fafafa; padding: 14px 16px; }
+.cp .step-num { background: var(--red, #e11d48); color: #fff; border: none; border-radius: 7px; width: 26px; height: 26px; font-size: .7rem; }
+.cp .step-titles h3 { font-size: .92rem; font-weight: 700; }
+.cp .step-titles p { font-size: .72rem; color: var(--muted, #6b6b6b); }
+.cp .step-body { padding: 14px 16px; }
+.cp .comp-bar { border-radius: 10px; box-shadow: none; }
+.cp .btn.sm.primary, .cp .btn.sm.dark { background: var(--red, #e11d48); border-color: var(--red, #e11d48); color: #fff; }
+.cp .btn.sm.primary:hover, .cp .btn.sm.dark:hover { background: #be123c; }
+.cp .tv-frame { border-radius: 8px; }
+.cp .canvas { border-radius: 10px; }
+.cp .inspector { border-radius: 10px; }
+.cp .insp-group { border-radius: 10px; }
+.cp .gcard { border-radius: 10px; }
+.cp .item { border-radius: 10px; }
+
+
+/* ===== Hero / TV wall estilo Recorridos (manteniendo hooks JS) ===== */
+.cp .hero { margin-top: 2px; }
+.cp .hero .tv-wall { align-items: stretch; }
+.cp .hero .tv-tile.tv {
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  min-width: 112px;
+}
+.cp .hero .tv-tile .tv-frame {
+  display: block;
+  width: 100%;
+  position: relative;
+  aspect-ratio: 16/9;
+  background: #000;
+  border-radius: 9px;
+  border: 2px solid #2c2c2c;
+  overflow: hidden;
+  box-shadow: inset 0 0 16px rgba(0,0,0,.65), 0 6px 14px -8px rgba(0,0,0,.75);
+}
+.cp .hero .tv-tile.selected .tv-frame,
+.cp .hero .tv-tile.drag-over .tv-frame {
+  border-color: var(--red, #e11d48);
+  box-shadow: inset 0 0 16px rgba(0,0,0,.65), 0 0 0 2px rgba(225,29,72,.25), 0 0 18px -4px rgba(225,29,72,.6);
+}
+.cp .hero .tv-tile .tv-preview {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  background: #000;
+}
+.cp .hero .tv-tile .tv-preview img,
+.cp .hero .tv-tile .tv-preview video,
+.cp .hero .tv-tile .tv-preview .pv-item,
+.cp .hero .tv-tile .tv-preview .pv-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.cp .hero .tv-tile .tv-preview .pv-item img,
+.cp .hero .tv-tile .tv-preview .pv-item video { width:100%; height:100%; object-fit:contain; display:block; }
+.cp .hero .tv-tile .tv-empty {
+  position: absolute; inset: 0;
+  display:flex; align-items:center; justify-content:center;
+  color:#737373; font-size:.72rem; font-weight:600;
+}
+/* tv-label styles inherited from category_wall.css */
+.cp .mode-label { font-size:.72rem; font-weight:700; color:var(--muted, #6b6b6b); }
+.cp .hero .btn.sm { background:#fff; color:var(--ink, #0a0a0a); border:1px solid var(--line, #e5e5e5); }
+.cp .hero .btn.sm:hover { background:#fafafa; border-color:#d4d4d4; }
+.cp .hero .play-btn { text-decoration:none; }
+.cp .hero .hero-status { margin-bottom: 10px; }
+
+/* editor panel visibility */
+.editor-panel.is-hidden { display: none !important; }
+
+/* Ajuste visual suave tipo Recorridos */
+.cp { gap: 14px; }
+.cp .step { border-radius: 10px; box-shadow: none; }
+.cp .step-head { background: #fafafa; padding: 14px 16px; }
+.cp .step-num { background: var(--red, #e11d48); color: #fff; border: none; border-radius: 7px; width: 26px; height: 26px; font-size: .7rem; display:flex; align-items:center; justify-content:center; font-weight:800; }
+.cp .step-titles h3 { font-size: .92rem; font-weight: 700; margin:0; }
+.cp .step-titles p { font-size: .72rem; color: var(--muted, #6b6b6b); margin:2px 0 0; }
+.cp .step-body { padding: 14px 16px; }

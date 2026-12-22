@@ -1,357 +1,382 @@
-{% extends "pantallas/base.html" %}
+﻿{% extends "pantallas/base.html" %}
 {% load static %}
 {% load tv_icons %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'pantallas/css/category_composition.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'pantallas/css/category_wall.css' %}?v=2">
+<link rel="stylesheet" href="{% static 'pantallas/css/category_composition.css' %}?v=4">
 {% endblock %}
 
 {% block content %}
+<div class="pwrap cp">
 
-
-
-<div class="cp">
-  <header class="cp-head">
-    <div class="cp-titles">
-      <h1>Composición de pared</h1>
-      <p>{{ category.name }} · Define cómo se reparte una imagen o video entre las pantallas de la barra.</p>
+  <header class="phead">
+    <a class="phead-back" href="{% url 'pantallas:dashboard' %}" title="Volver al panel" aria-label="Volver">{% icon "arrow-left" %}</a>
+    <div class="phead-info">
+      <h1 class="phead-title">{{ category.name }}</h1>
+      <p class="phead-sub">Composición de pared · Reparte una imagen o video entre las pantallas.</p>
     </div>
-    <div class="cp-actions">
-      <a class="btn small secondary" href="{% url 'pantallas:dashboard' %}">{% icon "arrow-left" %} Volver</a>
-      <button class="btn small secondary" id="btnStop" type="button">Desactivar</button>
-      <button class="btn small dark" id="btnLaunch" type="button">{% icon "play" %} Activar</button>
-      <button class="btn small" id="btnSave" type="button">{% icon "circle-check" %} Guardar</button>
+    <div class="phead-stats">
+      <span class="stat">{% icon "monitor" %}<span class="num">{{ screens|length }}</span> pantalla{{ screens|length|pluralize }}</span>
+      <span class="stat"><span class="num">{{ compositions|length }}</span> composición{{ compositions|length|pluralize:"es" }}</span>
     </div>
   </header>
 
-  <div class="comp-bar">
-    <div class="comp-picker">
-      <label for="savedComp">Composición</label>
-      <select id="savedComp" autocomplete="off">
-        {% if compositions %}
-        <option value="" {% if not current %}selected{% endif %}>Nueva composición (sin guardar)</option>
-        {% endif %}
-        {% for cc in compositions %}
-        <option value="{{ cc.pk }}" {% if current and cc.pk == current.pk %}selected{% endif %}>{{ cc.name }}</option>
-        {% empty %}
-        <option value="">Sin composiciones guardadas</option>
-        {% endfor %}
-      </select>
-      <a class="btn small secondary" href="?nueva=1">{% icon "plus" %} Nueva</a>
-      <button class="btn small danger" id="btnDelete" type="button" {% if not current %}hidden{% endif %}>Eliminar</button>
+  <section class="hero" id="heroPreview">
+    <div class="hero-head">
+      <div class="hero-titles">
+        <h2>Vista previa en vivo <span class="live-badge"><span class="dot"></span>Live</span></h2>
+        <p>Así se reparte la composición entre las pantallas de {{ category.name }}.</p>
+      </div>
+      <div class="hero-controls">
+        <select class="hero-select" id="savedComp" autocomplete="off" aria-label="Elegir composición">
+          {% if compositions %}
+          <option value="" {% if not current %}selected{% endif %}>Nueva composición (sin guardar)</option>
+          {% endif %}
+          {% for cc in compositions %}
+          <option value="{{ cc.pk }}" {% if current and cc.pk == current.pk %}selected{% endif %}>{{ cc.name }}</option>
+          {% empty %}
+          <option value="">Sin composiciones guardadas</option>
+          {% endfor %}
+        </select>
+        <button type="button" class="play-btn" id="btnLaunch">{% icon "play" %}<span>Probar</span></button>
+        <a class="btn sm" href="?nueva=1">{% icon "plus" %} <span>Nueva</span></a>
+      </div>
     </div>
-    <span class="comp-bar-note" id="compBarNote">Elige una composición guardada o crea una nueva.</span>
-  </div>
 
-  <section class="step">
+    <div class="hero-status"><span id="compBarNote">Elige una composición guardada o crea una nueva.</span> <span class="cp-status" id="status"></span></div>
+
+    <div class="wall tv-wall" id="groupStrip">
+      {% for s in screens|slice:":4" %}
+      <button type="button" class="tv-tile tv" data-screen-index="{{ forloop.counter0 }}" data-slot="screen_{{ forloop.counter }}">
+        <span class="tv-frame">
+          <span class="tv-preview" data-tv-preview="{{ forloop.counter0 }}"><span class="tv-empty">Sin contenido</span></span>
+        </span>
+        <span class="tv-label">
+          <span class="n">{{ forloop.counter }}</span>
+          {% if s.name and s.name != forloop.counter|stringformat:"s" %}<span class="name" title="{{ s.name }}">{{ s.name }}</span>{% endif %}
+          <span class="tv-status {% if not s.active %}off{% endif %}" title="{% if s.active %}Activa{% else %}Inactiva{% endif %}"></span>
+        </span>
+      </button>
+      {% empty %}
+      <button type="button" class="tv-tile tv" data-screen-index="0" data-slot="screen_1">
+        <span class="tv-frame"><span class="tv-preview" data-tv-preview="0"><span class="tv-empty">Sin contenido</span></span></span>
+        <span class="tv-label"><span class="n">1</span><span class="tv-status"></span></span>
+      </button>
+      <button type="button" class="tv-tile tv" data-screen-index="1" data-slot="screen_2">
+        <span class="tv-frame"><span class="tv-preview" data-tv-preview="1"><span class="tv-empty">Sin contenido</span></span></span>
+        <span class="tv-label"><span class="n">2</span><span class="tv-status"></span></span>
+      </button>
+      <button type="button" class="tv-tile tv" data-screen-index="2" data-slot="screen_3">
+        <span class="tv-frame"><span class="tv-preview" data-tv-preview="2"><span class="tv-empty">Sin contenido</span></span></span>
+        <span class="tv-label"><span class="n">3</span><span class="tv-status"></span></span>
+      </button>
+      <button type="button" class="tv-tile tv" data-screen-index="3" data-slot="screen_4">
+        <span class="tv-frame"><span class="tv-preview" data-tv-preview="3"><span class="tv-empty">Sin contenido</span></span></span>
+        <span class="tv-label"><span class="n">4</span><span class="tv-status"></span></span>
+      </button>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="step" id="agrupacion">
     <div class="step-head">
       <div class="step-num">1</div>
       <div class="step-titles">
         <h3>Agrupación de pantallas</h3>
-        <p>Orden fijo de la barra, de izquierda a derecha. Agrupa pantallas para que una imagen o video ocupe el par o todo el grupo de forma continua.</p>
+        <p>Elige si el contenido se muestra en una pantalla, en pares o en las 4 pantallas.</p>
       </div>
       <span class="step-chip" id="groupModeChip">Individual</span>
     </div>
     <div class="step-body">
-      <div class="wall" id="groupStrip">
-        {% for s in screens|slice:":4" %}
-        <button type="button" class="tv-tile" data-screen-index="{{ forloop.counter0 }}" data-slot="screen_{{ forloop.counter }}">
-          <span class="tv-top">
-            <span class="tv-idx">{{ forloop.counter }}</span>
-            <span class="tv-name" title="{{ s.name }}">{{ s.name|default:"Pantalla" }}</span>
-            <span class="tv-badge" data-badge>Individual</span>
-          </span>
-          <span class="tv-frame">
-            <span class="tv-preview" data-tv-preview="{{ forloop.counter0 }}"><span class="tv-empty">Sin contenido</span></span>
-          </span>
-        </button>
-        {% empty %}
-        <button type="button" class="tv-tile" data-screen-index="0" data-slot="screen_1">
-          <span class="tv-top"><span class="tv-idx">1</span><span class="tv-name">Pantalla 1</span><span class="tv-badge" data-badge>Individual</span></span>
-          <span class="tv-frame"><span class="tv-preview" data-tv-preview="0"><span class="tv-empty">Sin contenido</span></span></span>
-        </button>
-        <button type="button" class="tv-tile" data-screen-index="1" data-slot="screen_2">
-          <span class="tv-top"><span class="tv-idx">2</span><span class="tv-name">Pantalla 2</span><span class="tv-badge" data-badge>Individual</span></span>
-          <span class="tv-frame"><span class="tv-preview" data-tv-preview="1"><span class="tv-empty">Sin contenido</span></span></span>
-        </button>
-        <button type="button" class="tv-tile" data-screen-index="2" data-slot="screen_3">
-          <span class="tv-top"><span class="tv-idx">3</span><span class="tv-name">Pantalla 3</span><span class="tv-badge" data-badge>Individual</span></span>
-          <span class="tv-frame"><span class="tv-preview" data-tv-preview="2"><span class="tv-empty">Sin contenido</span></span></span>
-        </button>
-        <button type="button" class="tv-tile" data-screen-index="3" data-slot="screen_4">
-          <span class="tv-top"><span class="tv-idx">4</span><span class="tv-name">Pantalla 4</span><span class="tv-badge" data-badge>Individual</span></span>
-          <span class="tv-frame"><span class="tv-preview" data-tv-preview="3"><span class="tv-empty">Sin contenido</span></span></span>
-        </button>
-        {% endfor %}
-      </div>
-
       <div class="mode-bar">
-        <div class="seg" role="group" aria-label="Modo de agrupación">
-          <button type="button" class="seg-btn" data-mode="single">Individual</button>
-          <button type="button" class="seg-btn" data-mode="pairs_12_34">Dos pares</button>
-          <button type="button" class="seg-btn" data-mode="panoramic_1234">Panorámico</button>
-        </div>
         <div class="quick-row">
-          <button class="btn small secondary" id="btnSingle" type="button">Individual</button>
-          <button class="btn small secondary" id="btnPair12" type="button">Par 1-2</button>
-          <button class="btn small secondary" id="btnPair34" type="button">Par 3-4</button>
-          <button class="btn small secondary" id="btnAll4" type="button">Grupo 1-4</button>
+          <span class="mode-label">Destino:</span>
+          <button class="btn sm" id="btnSingle" type="button" data-mode="single">Individual</button>
+          <button class="btn sm" id="btnPair12" type="button">Par 1-2</button>
+          <button class="btn sm" id="btnPair34" type="button">Par 3-4</button>
+          <button class="btn sm" id="btnAll4" type="button" data-mode="panoramic_1234">Panorámico 1-4</button>
         </div>
       </div>
     </div>
   </section>
 
-  <div class="main-grid">
-    <section class="step">
-      <div class="step-head">
-        <div class="step-num">2</div>
-        <div class="step-titles">
-          <h3>Galería de composición</h3>
-          <p>Archivos exclusivos para esta vista. Arrástralos a una pantalla o haz doble clic para agregarlos.</p>
-        </div>
-      </div>
-      <div class="step-body">
-        <div class="gallery-tools">
-          <button class="chip active" data-filter="all" type="button">Todo</button>
-          <button class="chip" data-filter="image" type="button">Imágenes</button>
-          <button class="chip" data-filter="video" type="button">Videos</button>
-        </div>
-        <div class="upload-row">
-          <input id="assetUpload" class="is-hidden" type="file" accept="image/*,video/*" multiple>
-          <button class="btn small secondary" type="button" id="btnUpload">{% icon "plus" %} Subir archivo</button>
-          <button class="btn small secondary" type="button" id="btnSelectAssets">Seleccionar</button>
-          <button class="btn small danger" type="button" id="btnDeleteAssets" style="display:none;">Eliminar seleccionados</button>
-          <span class="gallery-count" id="galleryCount"></span>
-        </div>
-        <div class="gallery" id="mediaList"></div>
-      </div>
-    </section>
-
-    <div class="stack">
+  <div id="editorPanel" class="editor-panel">
+    <div class="main-grid">
       <section class="step">
         <div class="step-head">
-          <div class="step-num">3</div>
+          <div class="step-num">2</div>
           <div class="step-titles">
-            <h3>Configuración y lienzo</h3>
-            <p>Define los datos de la composición, asigna archivos y personaliza cada capa.</p>
+            <h3>Galería de composición</h3>
+            <p>Archivos exclusivos para esta vista. Arrástralos a una pantalla o haz doble clic para agregarlos.</p>
           </div>
         </div>
         <div class="step-body">
-          <div class="form-grid">
-            <div class="field">
-              <label for="compName">Nombre</label>
-              <input id="compName" type="text" value="{{ current.name|default:'Composición nueva' }}">
-            </div>
-            <div class="field">
-              <label for="compDuration">Duración (seg)</label>
-              <input id="compDuration" type="number" min="3" max="300" value="{{ current.duration_seconds|default:10 }}">
-            </div>
-            <div class="field">
-              <label for="targetSlot">Destino al agregar</label>
-              <select id="targetSlot" autocomplete="off">
-                <option value="all_1234">Panorámico 1-4</option>
-                <option value="pair_12">Par 1-2</option>
-                <option value="pair_34">Par 3-4</option>
-                <option value="screen_1">Pantalla 1</option>
-                <option value="screen_2">Pantalla 2</option>
-                <option value="screen_3">Pantalla 3</option>
-                <option value="screen_4">Pantalla 4</option>
-                <option value="screen_5">Pantalla 5 (sala)</option>
-              </select>
-            </div>
-            <div class="field span-all">
-              <label for="compTrigger">Orden de reproducción</label>
-              <select id="compTrigger" autocomplete="off">
-                <option value="start_loop" {% if playback_trigger == 'manual' or playback_trigger == 'start_loop' or playback_trigger == 'pair_simultaneous' %}selected{% endif %}>Al inicio del bucle</option>
-                {% if has_wall_passes %}
-                <option value="before_wall_pass" {% if playback_trigger == 'before_wall_pass' %}selected{% endif %}>Antes de los recorridos</option>
-                {% endif %}
-                <option value="after_loop" {% if playback_trigger == 'after_loop' %}selected{% endif %}>Al final del bucle original</option>
-                {% if has_wall_passes %}
-                <option value="after_wall_pass" {% if playback_trigger == 'after_wall_pass' %}selected{% endif %}>Después de los recorridos</option>
-                {% endif %}
-              </select>
-              <span class="field-hint" id="compTriggerHint">Se muestra al instante en las pantallas durante la duración indicada.</span>
+          <div class="gallery-tools">
+            <button class="chip active" data-filter="all" type="button">Todo</button>
+            <button class="chip" data-filter="image" type="button">Imágenes</button>
+            <button class="chip" data-filter="video" type="button">Videos</button>
+          </div>
+          <div class="upload-row">
+            <input id="assetUpload" class="is-hidden" type="file" accept="image/*,video/*" multiple>
+            <button class="btn sm" type="button" id="btnUpload">{% icon "plus" %} Subir archivo</button>
+            <button class="btn sm" type="button" id="btnSelectAssets">Seleccionar</button>
+            <button class="btn sm danger" type="button" id="btnDeleteAssets" style="display:none;">Eliminar seleccionados</button>
+            <span class="gallery-count" id="galleryCount"></span>
+          </div>
+          <div class="gallery" id="mediaList"></div>
+        </div>
+      </section>
+
+      <div class="stack">
+        <section class="step">
+          <div class="step-head">
+            <div class="step-num">3</div>
+            <div class="step-titles">
+              <h3>Configuración y lienzo</h3>
+              <p>Define los datos de la composición, asigna archivos y personaliza cada capa.</p>
             </div>
           </div>
-          <input id="compMode" type="hidden" value="{{ current.mode|default:'single' }}">
-
-          <div class="toolbar">
-            <span class="cp-status" id="status"></span>
-          </div>
-
-          <div class="canvas">
-            <div class="canvas-head">
-              <span>Vista previa de edición · 4 pantallas</span>
-              <div class="canvas-tools">
-                <label class="check">Ajuste de contenido
-                  <select id="defaultFit" class="mini-select" title="Se aplica a la capa seleccionada y a los próximos archivos que agregues.">
-                    <option value="contain">Ver completa</option>
-                    <option value="cover">Rellenar y recortar</option>
-                    <option value="fill">Estirar al área</option>
-                  </select>
-                </label>
-                <label class="check"><input type="checkbox" id="previewPlay" checked> Reproducir videos</label>
+          <div class="step-body">
+            <div class="form-grid">
+              <div class="field">
+                <label for="compName">Nombre</label>
+                <input id="compName" type="text" value="{{ current.name|default:'Composición nueva' }}">
+              </div>
+              <div class="field">
+                <label for="compDuration">Duración (seg)</label>
+                <input id="compDuration" type="number" min="3" max="300" value="{{ current.duration_seconds|default:10 }}">
+              </div>
+              <div class="field">
+                <label for="targetSlot">Destino al agregar</label>
+                <select id="targetSlot" autocomplete="off">
+                  <option value="all_1234">Panorámico 1-4</option>
+                  <option value="pair_12">Par 1-2</option>
+                  <option value="pair_34">Par 3-4</option>
+                  <option value="screen_1">Pantalla 1</option>
+                  <option value="screen_2">Pantalla 2</option>
+                  <option value="screen_3">Pantalla 3</option>
+                  <option value="screen_4">Pantalla 4</option>
+                  <option value="screen_5">Pantalla 5 (sala)</option>
+                </select>
+              </div>
+              <div class="field span-all">
+                <label for="compTrigger">Orden de reproducción</label>
+                <select id="compTrigger" autocomplete="off">
+                  <option value="start_loop" {% if playback_trigger == 'manual' or playback_trigger == 'start_loop' or playback_trigger == 'pair_simultaneous' %}selected{% endif %}>Al inicio del bucle</option>
+                  {% if has_wall_passes %}
+                  <option value="before_wall_pass" {% if playback_trigger == 'before_wall_pass' %}selected{% endif %}>Antes de los recorridos</option>
+                  {% endif %}
+                  <option value="after_loop" {% if playback_trigger == 'after_loop' %}selected{% endif %}>Al final del bucle original</option>
+                  {% if has_wall_passes %}
+                  <option value="after_wall_pass" {% if playback_trigger == 'after_wall_pass' %}selected{% endif %}>Después de los recorridos</option>
+                  {% endif %}
+                </select>
+                <span class="field-hint" id="compTriggerHint">Se muestra al instante en las pantallas durante la duración indicada.</span>
               </div>
             </div>
-            <div class="screens-grid" id="screensGrid">
-              {% for s in screens|slice:":4" %}
-              <div class="screen" data-screen-index="{{ forloop.counter0 }}">
-                <span class="screen-label">
-                  <span class="n">{{ forloop.counter }}</span>
-                  <span class="name" title="{{ s.name }}">{{ s.name|default:"Pantalla" }}</span>
-                  <span class="tv-status" title="{% if s.active %}Activa{% else %}Inactiva{% endif %}"></span>
-                </span>
-                <div class="slot" data-slot-inner></div>
-              </div>
-              {% empty %}
-              <div class="screen" data-screen-index="0"><span class="screen-label"><span class="n">1</span><span class="name">TV 1</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
-              <div class="screen" data-screen-index="1"><span class="screen-label"><span class="n">2</span><span class="name">TV 2</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
-              <div class="screen" data-screen-index="2"><span class="screen-label"><span class="n">3</span><span class="name">TV 3</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
-              <div class="screen" data-screen-index="3"><span class="screen-label"><span class="n">4</span><span class="name">TV 4</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
-              {% endfor %}
-            </div>
-            <div class="canvas-help">Arrastra archivos de la galería sobre una pantalla para agregarlos al grupo correspondiente. También puedes arrastrar una capa entre grupos y usar la esquina inferior derecha para redimensionar.</div>
-          </div>
+            <input id="compMode" type="hidden" value="{{ current.mode|default:'single' }}">
 
-          <div class="inspector" id="inspector">
-            <div class="insp-head">
-              <div class="insp-head-title">
-                <strong id="inspName">Propiedades de la capa</strong>
-                <span id="inspSub">Selecciona una capa en el lienzo o en la lista.</span>
-              </div>
-              <div class="insp-quick" id="inspQuick" hidden>
-                <button class="btn small secondary" type="button" id="inspDup">Duplicar</button>
-                <button class="btn small secondary" type="button" id="inspFront">Al frente</button>
-                <button class="btn small secondary" type="button" id="inspBack">Al fondo</button>
-                <button class="btn small secondary danger" type="button" id="inspDel">Quitar</button>
-              </div>
+            <div class="toolbar" style="margin-bottom:10px;">
+              <button class="btn sm primary" id="btnSave" type="button">{% icon "circle-check" %} Guardar</button>
             </div>
-            <div class="insp-empty" id="inspEmpty">Haz clic en una capa del lienzo o en "Editar" para personalizar resolución, ajuste, posición, opacidad, filtros, animación y más.</div>
-            <div class="insp-body" id="inspBody" hidden>
-              <div class="insp-group">
-                <div class="insp-group-title">Posición, tamaño y destino</div>
-                <div class="insp-grid">
-                  <div class="insp-field span-2">
-                    <label for="inspSlot">Destino / grupo</label>
-                    <select id="inspSlot">
-                      <option value="all_1234">Panorámico 1-4</option>
-                      <option value="pair_12">Par 1-2</option>
-                      <option value="pair_34">Par 3-4</option>
-                      <option value="screen_1">Pantalla 1</option>
-                      <option value="screen_2">Pantalla 2</option>
-                      <option value="screen_3">Pantalla 3</option>
-                      <option value="screen_4">Pantalla 4</option>
-                      <option value="screen_5">Pantalla 5 (sala)</option>
-                    </select>
-                  </div>
-                  <div class="insp-field span-2">
-                    <label for="inspFit">Resolución y ajuste</label>
-                    <select id="inspFit">
-                      <option value="contain">Ver completa (ajustar a la pantalla)</option>
+
+            <div class="canvas">
+              <div class="canvas-head">
+                <span>Vista previa de edición · 4 pantallas</span>
+                <div class="canvas-tools">
+                  <label class="check">Ajuste de contenido
+                    <select id="defaultFit" class="mini-select" title="Se aplica a la capa seleccionada y a los próximos archivos que agregues.">
+                      <option value="contain">Ver completa</option>
                       <option value="cover">Rellenar y recortar</option>
                       <option value="fill">Estirar al área</option>
                     </select>
-                  </div>
-                  <div class="insp-field"><label for="inspX">X (%)</label><input id="inspX" type="number" min="0" max="100" step="1"></div>
-                  <div class="insp-field"><label for="inspY">Y (%)</label><input id="inspY" type="number" min="0" max="100" step="1"></div>
-                  <div class="insp-field"><label for="inspW">Ancho (%)</label><input id="inspW" type="number" min="5" max="100" step="1"></div>
-                  <div class="insp-field"><label for="inspH">Alto (%)</label><input id="inspH" type="number" min="5" max="100" step="1"></div>
-                </div>
-                <div class="insp-res">
-                  <div class="insp-res-info">Resolución detectada
-                    <strong id="inspResolution">Por detectar</strong>
-                  </div>
-                  <div class="insp-res-actions">
-                    <button type="button" class="insp-mini primary" id="inspFitFull">Ver completa</button>
-                    <button type="button" class="insp-mini" id="inspFillFull">Rellenar pantalla</button>
-                  </div>
+                  </label>
+                  <label class="check"><input type="checkbox" id="previewPlay" checked> Reproducir videos</label>
                 </div>
               </div>
-
-              <div class="insp-group">
-                <div class="insp-group-title">Apariencia</div>
-                <div class="insp-grid">
-                  <div class="insp-field span-2">
-                    <label for="inspOpacity">Opacidad</label>
-                    <div class="insp-slider">
-                      <div class="insp-slider-head"><span>0 a 100%</span><output id="inspOpacityOut">100%</output></div>
-                      <input id="inspOpacity" type="range" min="0" max="100" step="1" value="100">
-                    </div>
-                  </div>
-                  <div class="insp-field span-2">
-                    <label for="inspBg">Fondo de la capa</label>
-                    <div class="insp-inline">
-                      <input id="inspBg" class="insp-color" type="color" value="#000000">
-                      <label class="insp-check"><input id="inspBgTransparent" type="checkbox" checked> Transparente</label>
-                    </div>
-                  </div>
+              <div class="screens-grid" id="screensGrid">
+                {% for s in screens|slice:":4" %}
+                <div class="screen" data-screen-index="{{ forloop.counter0 }}">
+                  <span class="screen-label">
+                    <span class="n">{{ forloop.counter }}</span>
+                    <span class="name" title="{{ s.name }}">{{ s.name|default:"Pantalla" }}</span>
+                    <span class="tv-status" title="{% if s.active %}Activa{% else %}Inactiva{% endif %}"></span>
+                  </span>
+                  <div class="slot" data-slot-inner></div>
                 </div>
-                <div class="insp-sliders insp-sliders-spaced">
-                  <div class="insp-slider">
-                    <div class="insp-slider-head"><span>Brillo</span><output id="inspBrightnessOut">100%</output></div>
-                    <input id="inspBrightness" type="range" min="0" max="200" step="1" value="100">
-                  </div>
-                  <div class="insp-slider">
-                    <div class="insp-slider-head"><span>Contraste</span><output id="inspContrastOut">100%</output></div>
-                    <input id="inspContrast" type="range" min="0" max="200" step="1" value="100">
-                  </div>
-                  <div class="insp-slider">
-                    <div class="insp-slider-head"><span>Saturación</span><output id="inspSaturationOut">100%</output></div>
-                    <input id="inspSaturation" type="range" min="0" max="200" step="1" value="100">
-                  </div>
-                  <div class="insp-slider">
-                    <div class="insp-slider-head"><span>Escala de grises</span><output id="inspGrayscaleOut">0%</output></div>
-                    <input id="inspGrayscale" type="range" min="0" max="100" step="1" value="0">
-                  </div>
-                  <div class="insp-slider">
-                    <div class="insp-slider-head"><span>Desenfoque</span><output id="inspBlurOut">0 px</output></div>
-                    <input id="inspBlur" type="range" min="0" max="20" step="1" value="0">
-                  </div>
-                  <div class="insp-slider insp-slider-end">
-                    <button class="insp-reset" type="button" id="inspResetEffects">Restablecer apariencia</button>
-                  </div>
+                {% empty %}
+                <div class="screen" data-screen-index="0"><span class="screen-label"><span class="n">1</span><span class="name">TV 1</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
+                <div class="screen" data-screen-index="1"><span class="screen-label"><span class="n">2</span><span class="name">TV 2</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
+                <div class="screen" data-screen-index="2"><span class="screen-label"><span class="n">3</span><span class="name">TV 3</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
+                <div class="screen" data-screen-index="3"><span class="screen-label"><span class="n">4</span><span class="name">TV 4</span><span class="tv-status"></span></span><div class="slot" data-slot-inner></div></div>
+                {% endfor %}
+              </div>
+              <div class="canvas-help">Arrastra archivos de la galería sobre una pantalla para agregarlos al grupo correspondiente. También puedes arrastrar una capa entre grupos y usar la esquina inferior derecha para redimensionar.</div>
+            </div>
+
+            <div class="inspector" id="inspector">
+              <div class="insp-head">
+                <div class="insp-head-title">
+                  <strong id="inspName">Propiedades de la capa</strong>
+                  <span id="inspSub">Selecciona una capa en el lienzo o en la lista.</span>
+                </div>
+                <div class="insp-quick" id="inspQuick" hidden>
+                  <button class="btn sm" type="button" id="inspDup">Duplicar</button>
+                  <button class="btn sm" type="button" id="inspFront">Al frente</button>
+                  <button class="btn sm" type="button" id="inspBack">Al fondo</button>
+                  <button class="btn small secondary danger" type="button" id="inspDel">Quitar</button>
                 </div>
               </div>
-
-              <div class="insp-group">
-                <div class="insp-group-title">Movimiento</div>
-                <div class="insp-grid">
-                  <div class="insp-field span-2">
-                    <label for="inspAnimation">Animación</label>
-                    <select id="inspAnimation">
-                      <option value="none">Sin animación</option>
-                      <option value="fade">Fundido de entrada</option>
-                      <option value="zoom">Zoom suave</option>
-                      <option value="pan">Desplazamiento lateral</option>
-                      <option value="pulse">Latido suave</option>
-                    </select>
+              <div class="insp-empty" id="inspEmpty">Haz clic en una capa del lienzo o en "Editar" para personalizar resolución, ajuste, posición, opacidad, filtros, animación y más.</div>
+              <div class="insp-body" id="inspBody" hidden>
+                <div class="insp-group">
+                  <div class="insp-group-title">Posición, tamaño y destino</div>
+                  <div class="insp-grid">
+                    <div class="insp-field span-2">
+                      <label for="inspSlot">Destino / grupo</label>
+                      <select id="inspSlot">
+                        <option value="all_1234">Panorámico 1-4</option>
+                        <option value="pair_12">Par 1-2</option>
+                        <option value="pair_34">Par 3-4</option>
+                        <option value="screen_1">Pantalla 1</option>
+                        <option value="screen_2">Pantalla 2</option>
+                        <option value="screen_3">Pantalla 3</option>
+                        <option value="screen_4">Pantalla 4</option>
+                        <option value="screen_5">Pantalla 5 (sala)</option>
+                      </select>
+                    </div>
+                    <div class="insp-field span-2">
+                      <label for="inspFit">Resolución y ajuste</label>
+                      <select id="inspFit">
+                        <option value="contain">Ver completa (ajustar a la pantalla)</option>
+                        <option value="cover">Rellenar y recortar</option>
+                        <option value="fill">Estirar al área</option>
+                      </select>
+                    </div>
+                    <div class="insp-field"><label for="inspX">X (%)</label><input id="inspX" type="number" min="0" max="100" step="1"></div>
+                    <div class="insp-field"><label for="inspY">Y (%)</label><input id="inspY" type="number" min="0" max="100" step="1"></div>
+                    <div class="insp-field"><label for="inspW">Ancho (%)</label><input id="inspW" type="number" min="5" max="100" step="1"></div>
+                    <div class="insp-field"><label for="inspH">Alto (%)</label><input id="inspH" type="number" min="5" max="100" step="1"></div>
                   </div>
-                  <div class="insp-field span-2">
-                    <label for="inspAnimDur">Duración (seg)</label>
-                    <input id="inspAnimDur" type="number" min="0.5" max="120" step="0.5" value="12">
+                  <div class="insp-res">
+                    <div class="insp-res-info">Resolución detectada
+                      <strong id="inspResolution">Por detectar</strong>
+                    </div>
+                    <div class="insp-res-actions">
+                      <button type="button" class="insp-mini primary" id="inspFitFull">Ver completa</button>
+                      <button type="button" class="insp-mini" id="inspFillFull">Rellenar pantalla</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="insp-group">
+                  <div class="insp-group-title">Apariencia</div>
+                  <div class="insp-grid">
+                    <div class="insp-field span-2">
+                      <label for="inspOpacity">Opacidad</label>
+                      <div class="insp-slider">
+                        <div class="insp-slider-head"><span>0 a 100%</span><output id="inspOpacityOut">100%</output></div>
+                        <input id="inspOpacity" type="range" min="0" max="100" step="1" value="100">
+                      </div>
+                    </div>
+                    <div class="insp-field span-2">
+                      <label for="inspBg">Fondo de la capa</label>
+                      <div class="insp-inline">
+                        <input id="inspBg" class="insp-color" type="color" value="#000000">
+                        <label class="insp-check"><input id="inspBgTransparent" type="checkbox" checked> Transparente</label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="insp-sliders insp-sliders-spaced">
+                    <div class="insp-slider"><div class="insp-slider-head"><span>Brillo</span><output id="inspBrightnessOut">100%</output></div><input id="inspBrightness" type="range" min="0" max="200" step="1" value="100"></div>
+                    <div class="insp-slider"><div class="insp-slider-head"><span>Contraste</span><output id="inspContrastOut">100%</output></div><input id="inspContrast" type="range" min="0" max="200" step="1" value="100"></div>
+                    <div class="insp-slider"><div class="insp-slider-head"><span>Saturación</span><output id="inspSaturationOut">100%</output></div><input id="inspSaturation" type="range" min="0" max="200" step="1" value="100"></div>
+                    <div class="insp-slider"><div class="insp-slider-head"><span>Escala de grises</span><output id="inspGrayscaleOut">0%</output></div><input id="inspGrayscale" type="range" min="0" max="100" step="1" value="0"></div>
+                    <div class="insp-slider"><div class="insp-slider-head"><span>Desenfoque</span><output id="inspBlurOut">0 px</output></div><input id="inspBlur" type="range" min="0" max="20" step="1" value="0"></div>
+                    <div class="insp-slider insp-slider-end"><button class="insp-reset" type="button" id="inspResetEffects">Restablecer apariencia</button></div>
+                  </div>
+                </div>
+
+                <div class="insp-group">
+                  <div class="insp-group-title">Movimiento</div>
+                  <div class="insp-grid">
+                    <div class="insp-field span-2">
+                      <label for="inspAnimation">Animación</label>
+                      <select id="inspAnimation">
+                        <option value="none">Sin animación</option>
+                        <option value="fade">Fundido de entrada</option>
+                        <option value="zoom">Zoom suave</option>
+                        <option value="pan">Desplazamiento lateral</option>
+                        <option value="pulse">Latido suave</option>
+                      </select>
+                    </div>
+                    <div class="insp-field span-2">
+                      <label for="inspAnimDur">Duración (seg)</label>
+                      <input id="inspAnimDur" type="number" min="0.5" max="120" step="0.5" value="12">
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="step">
-        <div class="step-head">
-          <div class="step-num">4</div>
-          <div class="step-titles">
-            <h3>Capas asignadas</h3>
-            <p>Contenido que se enviará a las pantallas.</p>
+        <section class="step">
+          <div class="step-head">
+            <div class="step-num">4</div>
+            <div class="step-titles">
+              <h3>Capas asignadas</h3>
+              <p>Contenido que se enviará a las pantallas.</p>
+            </div>
           </div>
-        </div>
-        <div class="step-body">
-          <div class="items" id="itemsList"></div>
-        </div>
-      </section>
+          <div class="step-body">
+            <div class="items" id="itemsList"></div>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
+
+  <section class="step" id="composiciones-guardadas">
+    <div class="step-head">
+      <div class="step-num" style="background:#fff1f2; color:var(--red,#e11d48); border-color:#fecdd3;">▦</div>
+      <div class="step-titles">
+        <h3>Composición guardada</h3>
+        <p>Elige una composición existente, crea una nueva o administra la activa.</p>
+      </div>
+      <div class="step-actions" style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button class="btn sm danger" id="btnDelete" type="button" {% if not current %}hidden{% endif %}>Eliminar</button>
+        <button class="btn sm" id="btnStop" type="button">Desactivar</button>
+      </div>
+    </div>
+    <div class="step-body">
+      {% if compositions %}
+      <div class="items">
+        {% for cc in compositions %}
+        <div class="item {% if current and cc.pk == current.pk %}selected{% endif %}">
+          <div class="item-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--text-muted);font-size:18px;">▦</div>
+          <div class="item-info">
+            <strong>{{ cc.name }}</strong>
+            <small>{{ cc.get_mode_display }} · {{ cc.duration_seconds }}s</small>
+          </div>
+          <div class="item-actions">
+            <a class="btn sm" href="?comp={{ cc.pk }}">Editar</a>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="empty">
+        <div class="empty-icon" style="width:46px;height:46px;margin:0 auto 10px;border-radius:12px;background:#fff1f2;color:#e11d48;display:flex;align-items:center;justify-content:center;font-size:20px;">▦</div>
+        <h4 style="margin:0 0 6px;font-size:16px;color:#0a0a0a;">Sin composiciones todavía</h4>
+        <p style="margin:0 0 12px;color:#6b6b6b;font-size:13px;">Crea tu primera composición para repartir una imagen o video entre las pantallas.</p>
+        <a class="btn sm primary" href="?nueva=1">{% icon "plus" %} Nueva composición</a>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
 </div>
 
 <div class="bg-modal" id="bgModal" hidden>
@@ -375,22 +400,21 @@
       <div class="bg-section-title">Imagen de fondo</div>
       <div class="bg-grid" id="bgGrid"></div>
       <div class="bg-actions">
-        <button type="button" class="btn small secondary" id="bgUploadBtn">{% icon "image" %} Subir imagen</button>
-        <button type="button" class="btn small secondary" id="bgClearBtn">Quitar imagen</button>
+        <button type="button" class="btn sm" id="bgUploadBtn">{% icon "image" %} Subir imagen</button>
+        <button type="button" class="btn sm" id="bgClearBtn">Quitar imagen</button>
       </div>
     </div>
     <div class="bg-modal-foot">
       <span class="bg-modal-status" id="bgModalStatus"></span>
-      <button type="button" class="btn small dark" id="bgDoneBtn">Listo</button>
+      <button type="button" class="btn sm primary" id="bgDoneBtn">Listo</button>
     </div>
   </div>
 </div>
+{% endblock %}
 
 {% block extra_js %}
 {{ media_json|json_script:"compositionMediaData" }}
 {{ current_json|json_script:"compositionCurrentData" }}
 <script id="compositionConfig" type="application/json">{"saveUrl": "{% url 'pantallas:category_composition_save' category.pk %}", "launchUrl": "{% url 'pantallas:category_composition_launch' category.pk %}", "stopUrl": "{% url 'pantallas:category_composition_stop' category.pk %}", "deleteUrl": "{% url 'pantallas:category_composition_delete' category.pk %}", "uploadUrl": "{% url 'pantallas:category_composition_upload' category.pk %}", "assetDeleteUrl": "{% url 'pantallas:category_composition_asset_delete' category.pk 0 %}", "assetsDeleteUrl": "{% url 'pantallas:category_composition_assets_delete' category.pk %}", "csrf": "{{ csrf_token }}"}</script>
-<script src="{% static 'pantallas/js/category_composition.js' %}?v=5"></script>
-{% endblock %}
-
+<script src="{% static 'pantallas/js/category_composition.js' %}?v=11"></script>
 {% endblock %}
